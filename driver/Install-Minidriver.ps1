@@ -11,7 +11,7 @@ param(
 )
 Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
-if ($env:OS -ne 'Windows_NT' -or !$([Environment]::Is64BitProcess) -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
     throw 'Use Windows PowerShell x64 on an x64 Windows installation.'
 }
 $model = 'OpenRP Receipt 203'
@@ -55,8 +55,9 @@ $stored = $matchesInStore[0]
 Write-Host "Staged as $($stored.Driver) at $($stored.OriginalFileName)"
 Add-PrinterDriver -Name $model -InfPath $stored.OriginalFileName -ErrorAction Stop
 $driver = Get-PrinterDriver -Name $model -ErrorAction Stop
-$driver | Format-List Name,PrinterEnvironment,MajorVersion,InfPath,DriverPath,DataFile,ConfigFile,IsPackageAware
+$driver | Format-List Name,PrinterEnvironment,MajorVersion,InfPath,DataFile,ConfigFile,IsPackageAware
 if ($driver.MajorVersion -ne 3 -or [IO.Path]::GetFileName($driver.DataFile) -ne 'OpenRP.gpd' -or
-    [IO.Path]::GetFileName($driver.DriverPath) -ne 'UNIDRV.DLL') {
+    !$driver.IsPackageAware -or [IO.Path]::GetFileName($driver.ConfigFile) -ne 'UNIDRVUI.DLL' -or
+    (Get-FileHash -LiteralPath $driver.DataFile).Hash -ne (Get-FileHash -LiteralPath (Join-Path $directory.FullName 'OpenRP.gpd')).Hash) {
     throw 'Check the registered print driver. Expected the OpenRP GPD with the Windows v3 Unidrv renderer.'
 }

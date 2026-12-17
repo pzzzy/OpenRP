@@ -58,7 +58,11 @@ try {
         Add-Printer -Name $name -DriverName $model -PortName 'FILE:' -Comment $tag
         $queues += $name
     }
-    .\driver\Test-Preferences.ps1 -QueueA $queues[0] -QueueB $queues[1] -OutputDirectory "$PWD\captures" -Exe "$PWD\rongta.exe"
+    try {
+        .\driver\Test-Preferences.ps1 -QueueA $queues[0] -QueueB $queues[1] -OutputDirectory "$PWD\captures" -Exe "$PWD\rongta.exe"
+    } finally {
+        .\driver\Test-Dialog.ps1 -Queue $queues[0] -OutputDirectory "$PWD\captures"
+    }
 } finally {
     foreach ($name in $queues) {
         $q = Get-Printer -Name $name
