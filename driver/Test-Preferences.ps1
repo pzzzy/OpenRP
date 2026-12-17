@@ -91,7 +91,6 @@ function New-Settings($Queue, [xml]$Capabilities, $Options) {
     $validated.ValidatedPrintTicket
 }
 
-
 function Save-Capture($Name, $Tag, $Width, $Rows, $Feed, $Cut, [byte[]]$DevMode = $null, $Pages = 1) {
     $prn = Join-Path $dir "$Tag.prn"
     if (Test-Path -LiteralPath $prn) { throw "Capture exists for $Tag" }
@@ -137,12 +136,11 @@ function Save-Capture($Name, $Tag, $Width, $Rows, $Feed, $Cut, [byte[]]$DevMode 
     (Get-FileHash -LiteralPath (Join-Path $preview 'receipt.png')).Hash
 }
 
-
 function Invoke-Matrix($Queue, [xml]$Capabilities) {
     $converter = [System.Printing.Interop.PrintTicketConverter]::new($Queue.Name, 1)
     try {
         $num = 0
-        $quality = @{HT_PATSIZE_AUTO='Automatic'; HT_PATSIZE_4x4='Draft'; HT_PATSIZE_8x8='High'}
+        Add-Type -Path "$PSScriptRoot\Dialog.cs" -ReferencedAssemblies System.Drawing
         $forms = [ordered]@{ Roll80x100 = 576,800; Roll80x50 = 576,400; Roll80x200 = 576,1600; Roll58x100 = 384,800 }
         $feeds = [ordered]@{ None = 0; Short = 80; Long = 160 }
         foreach ($form in $forms.Keys) {
@@ -151,9 +149,14 @@ function Invoke-Matrix($Queue, [xml]$Capabilities) {
             foreach ($ht in 'HT_PATSIZE_AUTO', 'HT_PATSIZE_4x4', 'HT_PATSIZE_8x8') {
                 foreach ($feed in $feeds.Keys) {
                     foreach ($cut in 'None', 'Partial') {
-                        $settings = @{ MediaSize = $form; OutputQuality = $quality[$ht]; TailFeed = $feed; Cutter = $cut }
+                        $settings = @{ MediaSize = $form; TailFeed = $feed; Cutter = $cut }
                         $ticket = New-Settings $Queue $Capabilities $settings
                         $mode = $converter.ConvertPrintTicketToDevMode($ticket, [System.Printing.Interop.BaseDevModeType]::PrinterDefault)
+                        if ($ht -ne 'HT_PATSIZE_AUTO') {
+                            # Select the classic driver control against this
+                            # job's DEVMODE, without changing queue defaults.
+                            $mode = [OpenRP.Dialog]::SelectHalftone($Queue.Name, $mode, $ht)
+                        }
                         $tag = "$form-$ht-$feed-$cut"
                         $hash = Save-Capture $Queue.Name $tag $width $rows $feeds[$feed] $cut $mode
                         if ($images.ContainsKey($ht) -and $images[$ht] -ne $hash) {
@@ -168,10 +171,9 @@ function Invoke-Matrix($Queue, [xml]$Capabilities) {
                 throw "No halftone difference visible for $form."
             }
         }
-        Write-Host "Verified $num PrintTicket to DEVMODE to ESC/POS combinations."
+        Write-Host "Verified $num Windows print settings combinations on real GDI output."
     } finally { $converter.Dispose() }
 }
-
 
 function Test-QueueDefaults {
     $restore = @{}
@@ -200,6 +202,10 @@ function Test-QueueDefaults {
             $converter = [System.Printing.Interop.PrintTicketConverter]::new($name, 1)
             try {
                 $mode = $converter.ConvertPrintTicketToDevMode($q.UserPrintTicket, [System.Printing.Interop.BaseDevModeType]::PrinterDefault)
+                # A separate application reads the user's defaults itself,
+                # without receiving our PrintTicket or private DEVMODE.
+                $side = if ($name -eq $QueueA) { 'A' } else { 'B' }
+                & "$PSScriptRoot\Capture-Probe.ps1" -Queue $name -OutputFile "$dir\app-$side.prn"
                 if ($name -eq $QueueA) {
                     $null = Save-Capture $name 'user-A-two-pages' 576 400 80 partial $mode 2
                 } else {

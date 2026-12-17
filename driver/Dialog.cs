@@ -13,7 +13,10 @@ namespace OpenRP
 {
     public static class Dialog
     {
-        private const int DM_IN_PROMPT = 4, IDCANCEL = 2, WM_CLOSE = 0x10, BM_CLICK = 0xF5;
+        private const int DM_IN_PROMPT = 4, DM_IN_BUFFER = 8, DM_OUT_BUFFER = 2;
+        private const int IDOK = 1, IDCANCEL = 2, WM_CLOSE = 0x10, WM_COMMAND = 0x111, BM_CLICK = 0xF5;
+        private const int CB_FINDSTRINGEXACT = 0x158, CB_SETCURSEL = 0x14E, CBN_SELCHANGE = 1;
+        private const int TVM_SELECTITEM = 0x110B, TVGN_CARET = 9;
         private const int TVM_GETNEXTITEM = 0x110A, TVM_GETITEMW = 0x113E, TVM_EXPAND = 0x1102;
         private const int TVGN_ROOT = 0, TVGN_NEXT = 1, TVGN_CHILD = 4, TVE_EXPAND = 2;
         private static readonly IntPtr Zero = IntPtr.Zero;
@@ -38,6 +41,9 @@ namespace OpenRP
         [DllImport("winspool.drv", CharSet = CharSet.Unicode)]
         private static extern int DocumentProperties(IntPtr owner, IntPtr printer, string name,
                                                      IntPtr output, IntPtr input, int flags);
+        [DllImport("winspool.drv", CharSet = CharSet.Unicode)]
+        private static extern int DocumentProperties(IntPtr owner, IntPtr printer, string name,
+                                                     [Out] byte[] output, [In] byte[] input, int flags);
         private delegate bool Visit(IntPtr hwnd, IntPtr context);
         [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
         [DllImport("kernel32.dll")] private static extern uint GetCurrentProcessId();
@@ -45,6 +51,8 @@ namespace OpenRP
         [DllImport("user32.dll")] private static extern bool EnumThreadWindows(uint id, Visit fn, IntPtr arg);
         [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hwnd, Visit fn, IntPtr arg);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect r);
         [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -57,6 +65,8 @@ namespace OpenRP
         private static extern IntPtr SendMessage(IntPtr hwnd, int code, IntPtr w, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr hwnd, int code, IntPtr w, ref TreeItem l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int code, IntPtr w, string l);
 
         private static string Text(IntPtr hwnd, bool className = false)
         {
@@ -110,8 +120,9 @@ namespace OpenRP
         }
 
         // All controls are in this process. Read and expand tree parents only.
-        private static void ReadTree(IntPtr tree, IntPtr item, List<string> labels)
+        private static IntPtr ReadTree(IntPtr tree, IntPtr item, List<string> labels)
         {
+            IntPtr halftone = Zero;
             while (item != Zero)
             {
                 IntPtr buffer = Marshal.AllocHGlobal(1024);
@@ -120,29 +131,76 @@ namespace OpenRP
                 {
                     if (SendMessage(tree, TVM_GETITEMW, Zero, ref entry) == Zero)
                         throw new InvalidOperationException("Cannot read option label.");
-                    labels.Add(Marshal.PtrToStringUni(entry.text));
+                    string label = Marshal.PtrToStringUni(entry.text);
+                    labels.Add(label);
+                    if (label.StartsWith("Halftone pattern", StringComparison.OrdinalIgnoreCase)) halftone = item;
                 }
                 finally { Marshal.FreeHGlobal(buffer); }
                 IntPtr child = SendMessage(tree, TVM_GETNEXTITEM, (IntPtr)TVGN_CHILD, item);
                 if (child != Zero)
                 {
                     SendMessage(tree, TVM_EXPAND, (IntPtr)TVE_EXPAND, item);
-                    ReadTree(tree, child, labels);
+                    IntPtr found = ReadTree(tree, child, labels);
+                    if (found != Zero) halftone = found;
                 }
                 item = SendMessage(tree, TVM_GETNEXTITEM, (IntPtr)TVGN_NEXT, item);
             }
+            return halftone;
+        }
+
+        private static void SetPattern(uint thread, IntPtr advanced, IntPtr tree, IntPtr item, string pattern)
+        {
+            if (item == Zero) throw new InvalidOperationException("Missing halftone control.");
+            SendMessage(tree, TVM_SELECTITEM, (IntPtr)TVGN_CARET, item);
+            IntPtr combo = WaitFor(thread, advanced, "ComboBox", "", Zero);
+            IntPtr index = SendMessage(combo, CB_FINDSTRINGEXACT, (IntPtr)(-1), pattern);
+            if (index.ToInt64() < 0 || SendMessage(combo, CB_SETCURSEL, index, Zero) != index)
+                throw new InvalidOperationException("Halftone option unavailable: " + pattern);
+            int command = (CBN_SELCHANGE << 16) | (GetDlgCtrlID(combo) & 0xffff);
+            SendMessage(GetParent(combo), WM_COMMAND, (IntPtr)command, combo);
+            // Move the edit control away so the tree exposes the new value.
+            IntPtr root = SendMessage(tree, TVM_GETNEXTITEM, (IntPtr)TVGN_ROOT, Zero);
+            SendMessage(tree, TVM_SELECTITEM, (IntPtr)TVGN_CARET, root);
+            var updated = new List<string>();
+            ReadTree(tree, root, updated);
+            Console.WriteLine("Selected: {0}", String.Join(" | ", updated));
+            if (!updated.Exists(s => s.StartsWith("Halftone pattern") && s.Contains(pattern)))
+                throw new InvalidOperationException("Windows did not apply the selected halftone.");
         }
 
         public static void Check(string name, string folder)
+        {
+            Run(name, folder, null, null);
+        }
+
+        // Return a job-local DEVMODE for "4x4" or "8x8". A null input uses
+        // the queue default. DocumentProperties copies settings to the caller
+        // without saving preferences to the queue or user profile.
+        public static byte[] SelectHalftone(string name, byte[] input, string choice)
+        {
+            if (choice == "4x4" || choice == "HT_PATSIZE_4x4") return Run(name, null, input, "4 x 4");
+            if (choice == "8x8" || choice == "HT_PATSIZE_8x8") return Run(name, null, input, "8 x 8");
+            throw new ArgumentException("Use 4x4 or 8x8.");
+        }
+
+        private static byte[] Run(string name, string folder, byte[] input, string pattern)
         {
             IntPtr printer;
             if (!OpenPrinter(name, out printer, Zero))
                 throw new InvalidOperationException("OpenPrinter failed: " + Marshal.GetLastWin32Error());
             uint thread = 0;
             int status = -1;
+            int size = DocumentProperties(Zero, printer, name, Zero, Zero, 0);
+            if (size <= 0 || size > 1048576 || (input != null && input.Length != size))
+            {
+                ClosePrinter(printer);
+                throw new InvalidOperationException("Unexpected DEVMODE size: " + size);
+            }
+            byte[] output = new byte[size];
+            int flags = DM_IN_PROMPT | DM_OUT_BUFFER | (input == null ? 0 : DM_IN_BUFFER);
             var ui = new Thread(delegate() {
                 thread = GetCurrentThreadId();
-                try { status = DocumentProperties(Zero, printer, name, Zero, Zero, DM_IN_PROMPT); }
+                try { status = DocumentProperties(Zero, printer, name, output, input, flags); }
                 finally { ClosePrinter(printer); }
             });
             ui.IsBackground = true;
@@ -151,32 +209,43 @@ namespace OpenRP
             if (!SpinWait.SpinUntil(delegate { return thread != 0; }, 3000)) throw new TimeoutException();
             var labels = new List<string>();
             IntPtr main = WaitFor(thread, Zero, "#32770", "", Zero);
+            bool accept = false;
             try
             {
                 IntPtr button = WaitFor(thread, main, "Button", "Advanced", Zero);
-                Save(main, folder, "preferences.png");
+                if (folder != null) Save(main, folder, "preferences.png");
                 if (!PostMessage(button, BM_CLICK, Zero, Zero)) throw new InvalidOperationException("Advanced failed.");
                 IntPtr advanced = WaitFor(thread, Zero, "#32770", "", main);
                 try
                 {
                     IntPtr tree = WaitFor(thread, advanced, "SysTreeView32", "", Zero);
-                    ReadTree(tree, SendMessage(tree, TVM_GETNEXTITEM, (IntPtr)TVGN_ROOT, Zero), labels);
+                    IntPtr ht = ReadTree(tree, SendMessage(tree, TVM_GETNEXTITEM, (IntPtr)TVGN_ROOT, Zero), labels);
                     Console.WriteLine("Windows Advanced Options: {0}", String.Join(" | ", labels));
-                    Save(advanced, folder, "advanced.png");
+                    if (folder != null) Save(advanced, folder, "advanced.png");
+                    if (pattern != null)
+                    {
+                        SetPattern(thread, advanced, tree, ht, pattern);
+                        accept = true;
+                    }
                 }
                 finally
                 {
-                    PostMessage(advanced, WM_CLOSE, Zero, Zero);
-                    SpinWait.SpinUntil(delegate { return !IsWindowVisible(advanced); }, 3000);
+                    PostMessage(advanced, accept ? WM_COMMAND : WM_CLOSE, (IntPtr)IDOK, Zero);
+                    if (!SpinWait.SpinUntil(delegate { return !IsWindowVisible(advanced); }, 3000))
+                    {
+                        accept = false;
+                        throw new TimeoutException("Advanced Options did not close.");
+                    }
                 }
             }
-            finally { PostMessage(main, WM_CLOSE, Zero, Zero); }
-            if (!ui.Join(5000) || status != IDCANCEL)
-                throw new InvalidOperationException("DocumentProperties did not cancel. Status " + status);
+            finally { PostMessage(main, accept ? WM_COMMAND : WM_CLOSE, (IntPtr)IDOK, Zero); }
+            if (!ui.Join(5000) || status != (accept ? IDOK : IDCANCEL))
+                throw new InvalidOperationException("Unexpected DocumentProperties status " + status);
             string all = String.Join("\n", labels);
             foreach (string feature in new[] {"Paper Size", "Halftone", "Extra feed at end of job", "Cutter at end of job"})
                 if (all.IndexOf(feature, StringComparison.OrdinalIgnoreCase) < 0)
                     throw new InvalidOperationException("Missing Advanced setting " + feature);
+            return output;
         }
     }
 }

@@ -91,6 +91,8 @@ func TestWindowsCaptures(t *testing.T) {
 	check("gdi/two-pages", 576, 800, 2, 0, false)
 	check("gdi/user-A-two-pages", 576, 400, 2, 80, true)
 	check("gdi/user-B", 384, 800, 1, 160, false)
+	check("gdi/app-A", 576, 400, 1, 80, true)
+	check("gdi/app-B", 384, 800, 1, 160, false)
 	for form, dim := range map[string][2]int{"Roll80x50": {576, 400}, "Roll80x100": {576, 800}, "Roll80x200": {576, 1600}, "Roll58x100": {384, 800}} {
 		for _, ht := range []string{"AUTO", "4x4", "8x8"} {
 			for feed, n := range map[string]int{"None": 0, "Short": 80, "Long": 160} {
@@ -101,5 +103,5 @@ func TestWindowsCaptures(t *testing.T) {
 			}
 		}
 	}
-	t.Log("Verified all 77 captured jobs including both pages of the two-page jobs")
+	t.Log("Verified all 79 captured jobs including both pages of the two-page jobs")
 }
