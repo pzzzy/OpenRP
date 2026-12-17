@@ -10,8 +10,14 @@ Extract the ZIP and open `START-HERE.txt`. The kit is an unsigned field test for
 |---|---|---|
 | Use Printer Bot on two printers | [Guided setup](windows/README.md) with the Windows Generic / Text Only driver | Printer Bot sends its own ESC/POS bytes. Set width, feed and cut on each printer card. |
 | Send an image or diagnose misrouting | `rongta.exe` from the Windows kit | The CLI constructs the bitmap and finishing commands. Preview works without a printer. |
-| Use graphical Windows Printing Preferences | [OpenRP Receipt 203](driver/README.md), an original x64 Unidrv prototype | Paper form, halftoning, end feed and partial cut. Requires a trusted catalog before installation. |
+| Use graphical Windows Printing Preferences | [OpenRP Receipt 203](driver/README.md), an x64 Unidrv driver preview | Paper size, halftoning, end feed and partial cut on GDI jobs. Requires a trusted catalog before installation. |
 | Understand the vendor software | [Findings and reproduction](research/README.md) · [Isolated tests and optional 2.59.0 correction](research/REPLAY.md) | Compare settings captures offline. Use the correction only in a lab. |
+
+## Windows Printing Preferences
+
+The [driver preview](driver/README.md) gives each Windows queue its own settings under **Printing preferences → Advanced**. These apply to jobs rendered through the Windows driver. Printer Bot’s **Thermal printer (ESC/POS)** mode sends pre-rendered bytes and keeps its own controls. The v0.1.0 field kit linked above works independently of the preview.
+
+![OpenRP Receipt 203 Advanced Options on Windows](driver/advanced.png)
 
 ## What we found
 
@@ -80,7 +86,7 @@ pwsh -NoProfile -File windows/Test-RongtaQueues.ps1
 python3 scripts/package.py
 ```
 
-Go tests cover wire bytes, invalid streams, settings, concurrency, partial writes, cleanup, and 24 modeled minidriver combinations. PowerShell tests use mocked Windows commands. The [opt-in loopback test](tests/Test-SpoolerLoopback.ps1) checks exact spool output on a disposable Windows worker through two local TCP receivers. The [driver checks](driver/README.md) use the WDK. GPDCheck found all six features under Wine. InfVerif /h warned about the package section and /w rejected the legacy spool directory. This is not a signed or certified driver release.
+Go tests cover wire bytes, invalid streams, settings, concurrency, partial writes, cleanup, and 24 modeled minidriver combinations. PowerShell tests use mocked Windows commands. The [opt-in loopback test](tests/Test-SpoolerLoopback.ps1) checks exact spool output on a disposable Windows worker through two local TCP receivers. The [native Windows workflow](.github/workflows/driver.yml) builds a catalog with the WDK, installs a test-signed copy on a disposable Windows Server 2025 worker and checks the Windows preferences dialog and rendered jobs on two FILE: queues. See the [driver guide](driver/README.md) for test scope, signing requirements and the separate strict isolation check. Physical RP332 output remains unverified.
 
 ## Source and distribution
 

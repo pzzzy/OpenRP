@@ -128,12 +128,10 @@
 *Feature: Halftone
 {
     *Name: "Halftone pattern"
-    *PrintSchemaKeywordMap: "PageOutputQuality"
     *DefaultOption: HT_PATSIZE_AUTO
     *Option: HT_PATSIZE_AUTO
     {
         *Name: "Automatic"
-        *PrintSchemaKeywordMap: "Automatic"
         *Command: CmdSelect
         {
             *Order: DOC_SETUP.40
@@ -143,7 +141,6 @@
     *Option: HT_PATSIZE_4x4
     {
         *Name: "4 x 4"
-        *PrintSchemaKeywordMap: "Draft"
         *Command: CmdSelect
         {
             *Order: DOC_SETUP.40
@@ -153,7 +150,6 @@
     *Option: HT_PATSIZE_8x8
     {
         *Name: "8 x 8"
-        *PrintSchemaKeywordMap: "High"
         *Command: CmdSelect
         {
             *Order: DOC_SETUP.40

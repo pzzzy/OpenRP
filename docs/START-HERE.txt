@@ -1,4 +1,4 @@
-OpenRP 0.1.0  |  Two RP332 receipt printers on Windows x64
+OpenRP 0.2.0-preview  |  Two RP332 receipt printers on Windows x64
 Field test for Printer Bot. No vendor installer or driver replacement needed.
 
 1. Extract the entire kit to a writable folder. Use Windows PowerShell there.
@@ -56,5 +56,6 @@ is A and B, the old port/driver names, any error and which tickets actually
 came out. If comfortable, repeat after reconnecting the USB printer.
 Do not share full unredacted inventories or live customer receipts.
 
-Rollback and alternatives are in windows\README.md. The optional graphical
-driver is separate, unsigned development source. This kit does not install it.
+Rollback and alternatives are in windows\README.md. For native Windows Printing Preferences,
+use the separate driver build and its driver\README.md. It needs a trusted
+catalog signature. This test does not install the graphical driver.
