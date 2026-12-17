@@ -1,0 +1,48 @@
+name: Native Windows driver
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, codex/native-preferences]
+    paths:
+      - 'driver/**'
+      - 'tests/Test-DriverLab.ps1'
+      - '.github/workflows/driver.yml'
+permissions:
+  contents: read
+jobs:
+  print:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Validate INF and GPD and build unsigned catalog
+        run: |
+          .\driver\Build-Minidriver.ps1 -Destination "$PWD\unsigned" -FetchTools
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenRP-unsigned-x64
+          path: |
+            unsigned/OpenRP.inf
+            unsigned/OpenRP.gpd
+            unsigned/OpenRP.cat
+          if-no-files-found: error
+      - name: Build independent ESC/POS decoder
+        run: go build -trimpath -o rongta.exe ./cmd/rongta
+      - name: Test installation and GDI on two FILE queues
+        run: .\tests\Test-DriverLab.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: OpenRP-captures
+          path: captures/
+          if-no-files-found: ignore
+          retention-days: 7

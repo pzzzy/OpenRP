@@ -1,10 +1,11 @@
 *GPDSpecVersion: "1.0"
-*GPDFileVersion: "1.0"
+*GPDFileVersion: "1.1"
 *GPDFileName: "OpenRP.gpd"
 *ModelName: "OpenRP Receipt 203"
 *MasterUnits: PAIR(203,203)
 *ResourceDLL: "unires.dll"
 *PrinterType: PAGE
+*PrintSchemaPrivateNamespaceURI: "https://github.com/pzzzy/OpenRP/print/1"
 *MaxCopies: 1
 
 *% The roll has no page-eject mechanism. Each raster row advances one dot.
