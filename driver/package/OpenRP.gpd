@@ -128,6 +128,7 @@
 *Feature: Halftone
 {
     *Name: "Halftone pattern"
+    *PrintSchemaKeywordMap: "PageOutputQuality"
     *DefaultOption: HT_PATSIZE_AUTO
     *Option: HT_PATSIZE_AUTO
     {

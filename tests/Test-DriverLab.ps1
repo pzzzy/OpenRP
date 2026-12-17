@@ -83,7 +83,7 @@ try {
     $null = New-Item -Path $output -ItemType Directory
     $failed = @()
     try {
-        .\driver\Test-Preferences.ps1 -QueueA $queues[0] -QueueB $queues[1] -OutputDirectory "$output\gdi" -Exe "$PWD\rongta.exe"
+        .\driver\Test-Preferences.ps1 -QueueA $queues[0] -QueueB $queues[1] -OutputDirectory "$output\gdi" -Exe "$PWD\rongta.exe" -TestUserDefaults
     } catch {
         $failed += 'GDI preferences'
         Write-Warning "$($_.Exception) $($_.ScriptStackTrace)"
