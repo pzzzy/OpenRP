@@ -55,7 +55,7 @@ func TestPackage(t *testing.T) {
 		`CopyFiles=@OpenRP.gpd`, `DataFile=OpenRP.gpd`, `OpenRP.gpd=1`,
 		`CoreDriverSections="{D20EA372-DD35-4950-9ED8-A6335AFE79F0},UNIDRV.OEM,UNIDRV_DATA"`,
 		`CoreDriverDependencies={D20EA372-DD35-4950-9ED8-A6335AFE79F0}`, `[PrinterPackageInstallation.amd64]`, `PackageAware=TRUE`)
-	need(t, gpd, `*PrintSchemaPrivateNamespaceURI: "https://github.com/pzzzy/OpenRP/print/1"`,
+	need(t, gpd, `*CodePage: 1252`, `*PrintSchemaPrivateNamespaceURI: "https://github.com/pzzzy/OpenRP/print/1"`,
 		`*ModelName: "OpenRP Receipt 203"`, `*GPDFileName: "OpenRP.gpd"`,
 		`*MasterUnits: PAIR(203,203)`, `*DPI: PAIR(203,203)`, `*TextDPI: PAIR(203,203)`,
 		`*RasterSendAllData?: TRUE`, `*SendMultipleRows?: TRUE`, `*MaxMultipleRowBytes: 1728`,

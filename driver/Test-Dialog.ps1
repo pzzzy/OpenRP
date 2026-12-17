@@ -22,7 +22,10 @@ if (!$Child) {
     # Native dialogs and PrintWindow are synchronous and can block indefinitely.
     $argsList = @('-NoProfile','-NonInteractive','-STA','-File', ('"{0}"' -f $PSCommandPath),
         '-Queue', ('"{0}"' -f $Queue), '-OutputDirectory', ('"{0}"' -f (Join-Path $folder.FullName '.')), '-Child')
-    $p = Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList $argsList -NoNewWindow -PassThru
+    # Retain the process handle so Windows PowerShell 5.1 exposes its exit code.
+    $start = [Diagnostics.ProcessStartInfo]::new("$PSHOME\powershell.exe", ($argsList -join ' '))
+    $start.UseShellExecute = $false
+    $p = [Diagnostics.Process]::Start($start)
     try {
         if (!$p.WaitForExit(45000)) {
             $p.Kill()

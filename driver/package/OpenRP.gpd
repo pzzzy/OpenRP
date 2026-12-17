@@ -1,5 +1,7 @@
 *GPDSpecVersion: "1.0"
 *GPDFileVersion: "1.1"
+*% Without a code page Unidrv treats the UI labels below as UTF-16.
+*CodePage: 1252
 *GPDFileName: "OpenRP.gpd"
 *ModelName: "OpenRP Receipt 203"
 *MasterUnits: PAIR(203,203)

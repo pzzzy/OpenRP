@@ -27,12 +27,20 @@ function Get-OpenRPBuildTools([string] $Directory) {
     $sha256 = 'c393d03dfb640b5c92f546b32f6770ef68cd3aaf691956e7d66d8e2c28a1b55e'
     $archive = Join-Path $Directory 'wdk.nupkg'
     Write-Host "Downloading Microsoft.Windows.WDK.x64 $version from NuGet."
-    $client = [Net.WebClient]::new()
+    Add-Type -AssemblyName System.Net.Http
+    $client = [Net.Http.HttpClient]::new()
+    $client.Timeout = [TimeSpan]::FromSeconds(75)
     try {
         for ($attempt = 1; ; $attempt++) {
-            try { $client.DownloadFile($uri, $archive); break }
+            try {
+                $data = $client.GetByteArrayAsync($uri).GetAwaiter().GetResult()
+                [IO.File]::WriteAllBytes($archive, $data)
+                $data = $null
+                break
+            }
             catch {
                 if ($attempt -ge 3) { throw }
+                Write-Warning "WDK download attempt $attempt failed. Retrying."
                 Start-Sleep -Seconds (2 * $attempt)
             }
         }
