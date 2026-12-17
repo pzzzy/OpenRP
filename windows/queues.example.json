@@ -1,0 +1,6 @@
+{
+  "queues": [
+    { "name": "Rongta USB", "usb": "USB001" },
+    { "name": "Rongta LAN", "ip": "192.0.2.42" }
+  ]
+}

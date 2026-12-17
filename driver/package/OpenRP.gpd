@@ -1,0 +1,215 @@
+*GPDSpecVersion: "1.0"
+*GPDFileVersion: "1.0"
+*GPDFileName: "OpenRP.gpd"
+*ModelName: "OpenRP Receipt 203"
+*MasterUnits: PAIR(203,203)
+*ResourceDLL: "unires.dll"
+*PrinterType: PAGE
+*MaxCopies: 1
+
+*% The roll has no page-eject mechanism. Each raster row advances one dot.
+*OutputDataFormat: H_BYTE
+*RasterSendAllData?: TRUE
+*SendMultipleRows?: TRUE
+*MaxMultipleRowBytes: 1728
+*MirrorRasterByte?: FALSE
+*CursorXAfterSendBlockData: AT_CURSOR_X_ORIGIN
+*CursorYAfterSendBlockData: AUTO_INCREMENT
+*EjectPageWithFF?: FALSE
+*XMoveUnit: 203
+*YMoveUnit: 203
+*Command: CmdCR: ""
+*Command: CmdLF: ""
+*Command: CmdFF: ""
+*Command: CmdStartJob
+{
+    *Order: JOB_SETUP.10
+    *Cmd: "<1B 40>"
+}
+*% GS v 0, normal scale. Width in bytes and height in rows are LE16.
+*Command: CmdSendBlockData: "<1D 76 30 00>" %l{RasterDataWidthInBytes} %l{RasterDataHeightInPixels}
+
+*% Geometry, paper source and halftoning live entirely in the renderer.
+*% These selections need no device commands.
+*Feature: InputBin
+{
+    *Name: "Paper source"
+    *DefaultOption: ThermalRoll
+    *Option: ThermalRoll
+    {
+        *Name: "Thermal roll"
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.10
+            *Cmd: ""
+        }
+    }
+}
+
+*Feature: Resolution
+{
+    *Name: "Resolution"
+    *DefaultOption: Native
+    *Option: Native
+    {
+        *Name: "203 dpi"
+        *DPI: PAIR(203,203)
+        *TextDPI: PAIR(203,203)
+        *SpotDiameter: 100
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.20
+            *Cmd: ""
+        }
+    }
+}
+
+*Feature: PaperSize
+{
+    *Name: "Paper size"
+    *DefaultOption: Roll80x100
+    *Option: Roll80x50
+    {
+        *Name: "OpenRP 80 x 50 mm"
+        *PageDimensions: PAIR(640,400)
+        *PrintableOrigin: PAIR(32,0)
+        *CursorOrigin: PAIR(32,0)
+        *PrintableArea: PAIR(576,400)
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.30
+            *Cmd: ""
+        }
+    }
+    *Option: Roll80x100
+    {
+        *Name: "OpenRP 80 x 100 mm"
+        *PageDimensions: PAIR(640,800)
+        *PrintableOrigin: PAIR(32,0)
+        *CursorOrigin: PAIR(32,0)
+        *PrintableArea: PAIR(576,800)
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.30
+            *Cmd: ""
+        }
+    }
+    *Option: Roll80x200
+    {
+        *Name: "OpenRP 80 x 200 mm"
+        *PageDimensions: PAIR(640,1600)
+        *PrintableOrigin: PAIR(32,0)
+        *CursorOrigin: PAIR(32,0)
+        *PrintableArea: PAIR(576,1600)
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.30
+            *Cmd: ""
+        }
+    }
+    *Option: Roll58x100
+    {
+        *Name: "OpenRP 58 x 100 mm"
+        *PageDimensions: PAIR(464,800)
+        *PrintableOrigin: PAIR(40,0)
+        *CursorOrigin: PAIR(40,0)
+        *PrintableArea: PAIR(384,800)
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.30
+            *Cmd: ""
+        }
+    }
+}
+
+*Feature: Halftone
+{
+    *Name: "Halftone pattern"
+    *DefaultOption: HT_PATSIZE_AUTO
+    *Option: HT_PATSIZE_AUTO
+    {
+        *Name: "Automatic"
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.40
+            *Cmd: ""
+        }
+    }
+    *Option: HT_PATSIZE_4x4
+    {
+        *Name: "4 x 4"
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.40
+            *Cmd: ""
+        }
+    }
+    *Option: HT_PATSIZE_8x8
+    {
+        *Name: "8 x 8"
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.40
+            *Cmd: ""
+        }
+    }
+}
+
+*Feature: TailFeed
+{
+    *Name: "Extra feed at end of job"
+    *FeatureType: JOB_PROPERTY
+    *DefaultOption: None
+    *Option: None
+    {
+        *Name: "None"
+        *Command: CmdSelect
+        {
+            *Order: JOB_FINISH.10
+            *Cmd: ""
+        }
+    }
+    *Option: Short
+    {
+        *Name: "80 units"
+        *Command: CmdSelect
+        {
+            *Order: JOB_FINISH.10
+            *Cmd: "<1B 4A 50>"
+        }
+    }
+    *Option: Long
+    {
+        *Name: "160 units"
+        *Command: CmdSelect
+        {
+            *Order: JOB_FINISH.10
+            *Cmd: "<1B 4A A0>"
+        }
+    }
+}
+
+*Feature: Cutter
+{
+    *Name: "Cutter at end of job"
+    *FeatureType: JOB_PROPERTY
+    *DefaultOption: None
+    *Option: None
+    {
+        *Name: "No cut"
+        *Command: CmdSelect
+        {
+            *Order: JOB_FINISH.20
+            *Cmd: ""
+        }
+    }
+    *Option: Partial
+    {
+        *Name: "Feed to cutter and partial cut"
+        *Command: CmdSelect
+        {
+            *Order: JOB_FINISH.20
+            *Cmd: "<1D 56 42 00>"
+        }
+    }
+}

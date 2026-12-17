@@ -1,0 +1,60 @@
+OpenRP 0.1.0  |  Two RP332 receipt printers on Windows x64
+Field test for Printer Bot. No vendor installer or driver replacement needed.
+
+1. Extract the entire kit to a writable folder. Use Windows PowerShell there.
+   This is an unsigned test build. Inspect the source if desired. Respect
+   local software and script policies. Do not turn off print protections.
+   If Windows blocks an unsigned script, stop and report the exact error.
+   For an offline preview without setup, run .\rongta.exe proof -out preview
+   from the folder containing rongta.exe. Use a new folder name each time.
+
+2. Identify A and B on the devices. For 80 mm ESC/POS units, connect USB
+   and confirm its Windows USB00x port. Check the other printer's own
+   Ethernet IPv4 address and that it supports raw printing on port 9100.
+   Close PrinterTool and pause live print triggers. Keep the old queues idle.
+
+3. In normal Windows PowerShell, inspect the existing bindings first.
+
+   .\windows\Set-RongtaQueues.ps1 -Inventory
+   .\windows\Start-RongtaTest.ps1
+
+   Choose A and B by their verified standard ports. N lets you enter a new
+   LAN address. Keep the suggested names Rongta A and Rongta B if available.
+   If the USB port is absent, stop and see windows\README.md. An existing
+   RongtaUSB PORT: is not an independent Windows USB00x port.
+   Check the proposed bindings, type SAVE and keep a copy of the plan.
+
+4. Only if additions are needed, in administrator Windows PowerShell from
+   this folder, run the command below after reviewing the plan.
+
+   .\windows\Set-RongtaQueues.ps1 -Config .\windows\queues.local.json -Apply
+
+   This can add Generic / Text Only, a TCP port, and queues. It never deletes
+   or rewrites existing queues. Check Windows' default printer afterwards.
+   On any failure, run -Inventory before retrying. Additions can remain.
+
+5. Back in normal PowerShell, run the helper again and type USE.
+
+   .\windows\Start-RongtaTest.ps1
+
+   PREVIEW saves two synthetic tickets without printing. Rerun and type
+   USE then PRINT to submit one short receipt per queue with cutting off.
+   A successful run has one A on the first printer and one B on the second,
+   with the SAME six-character run ID. Each new run gets a new ID. Confirm both
+   side marks and unbroken diagonal strokes across the arrows. A Windows job
+   number only proves submission. Check both queues before retrying.
+
+6. In Printer Bot, use Thermal printer (ESC/POS), 80 mm, and exact queue
+   names. Add another printer for B. Under Test print, turn Follow the rules
+   off, then test A alone and B alone. Test All printers only if those are
+   the only two configured. If an event should reach both, make a matching
+   rule for each and enable Do not stop at first match where available.
+   RAW receipts take their feed, cut and width from Printer Bot.
+
+Please record Windows build, model/firmware of both units, which connection
+is A and B, the old port/driver names, any error and which tickets actually
+came out. If comfortable, repeat after reconnecting the USB printer.
+Do not share full unredacted inventories or live customer receipts.
+
+Rollback and alternatives are in windows\README.md. The optional graphical
+driver is separate, unsigned development source. This kit does not install it.

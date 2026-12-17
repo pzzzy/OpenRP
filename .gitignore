@@ -1,0 +1,9 @@
+/.local/
+/dist/
+/queues.json
+*.exe
+*.dll
+*.zip
+*.prn
+.DS_Store
+__pycache__/

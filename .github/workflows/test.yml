@@ -1,0 +1,46 @@
+name: Test OpenRP
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      loopback:
+        description: Exercise two temporary queues on a disposable Windows worker
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+      - if: runner.os == 'Linux'
+        run: go test -race ./...
+      - run: ./windows/Test-RongtaQueues.ps1
+        shell: pwsh
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          .\windows\Test-RongtaQueues.ps1
+          go build -o rongta.exe ./cmd/rongta
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\rongta.exe proof -out preview
+      - if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.loopback
+        shell: powershell
+        run: |
+          Start-Service Spooler
+          if (!(Get-PrinterDriver -Name 'Generic / Text Only' -ErrorAction SilentlyContinue)) {
+            Add-PrinterDriver -Name 'Generic / Text Only'
+          }
+          .\tests\Test-SpoolerLoopback.ps1 -Run

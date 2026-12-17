@@ -1,0 +1,42 @@
+; Manually select on an existing Windows print port. No hardware auto-binding.
+[Version]
+Signature="$Windows NT$"
+Class=Printer
+ClassGuid={4D36E979-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+DriverVer=12/17/2026,0.1.0.0
+DriverIsolation=2
+CatalogFile=OpenRP.cat
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTamd64.10.0
+
+[Models.NTamd64.10.0]
+%Model%=OpenRP,OpenRP_Receipt_203
+
+[OpenRP]
+CopyFiles=@OpenRP.gpd
+DataFile=OpenRP.gpd
+CoreDriverSections="{D20EA372-DD35-4950-9ED8-A6335AFE79F0},UNIDRV.OEM,UNIDRV_DATA"
+
+[OpenRP.Services]
+AddService=,2
+
+[PrinterPackageInstallation.amd64]
+PackageAware=TRUE
+CoreDriverDependencies={D20EA372-DD35-4950-9ED8-A6335AFE79F0}
+
+[DestinationDirs]
+DefaultDestDir=66000
+
+[SourceDisksNames]
+1=%Media%,,,
+
+[SourceDisksFiles]
+OpenRP.gpd=1
+
+[Strings]
+Provider="OpenRP Contributors"
+Model="OpenRP Receipt 203"
+Media="OpenRP Receipt 203 driver"
