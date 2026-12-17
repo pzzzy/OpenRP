@@ -193,17 +193,33 @@ try {
             if ($ep.QueueCreated) {
                 $null = Get-TestQueue $ep
                 Remove-Printer -Name $ep.Queue -Confirm:$false -ErrorAction Stop
-            }
-            if ($ep.PortCreated) {
-                Assert-TestPort $ep
-                # The spooler sometimes releases a removed queue's port late.
-                for ($i = 0; $i -lt 12; $i++) {
-                    try { Remove-PrinterPort -Name $ep.Port -Confirm:$false -ErrorAction Stop; break }
-                    catch { if ($i -eq 11) { throw }; Start-Sleep -Milliseconds 250 }
-                }
+                $ep.QueueCreated = $false
             }
         } catch { $cleanupErrors += "Line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)" }
         $ep.Data.Dispose()
+    }
+    # A queue can remain pending deletion after Remove-Printer returns.
+    # Request both removals first, then wait for each port to be released.
+    foreach ($ep in $endpoints) {
+        if (!$ep.PortCreated -or $ep.QueueCreated) { continue }
+        try {
+            $wait = [Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
+                Assert-TestPort $ep
+                try {
+                    Remove-PrinterPort -Name $ep.Port -Confirm:$false -ErrorAction Stop
+                    break
+                } catch {
+                    if ($wait.Elapsed.TotalSeconds -ge 60) { throw }
+                    Start-Sleep -Milliseconds 750
+                }
+            }
+            if ((Get-Printer -ErrorAction Stop | Where-Object { $_.Name -eq $ep.Queue }) -or
+                (Get-PrinterPort -ErrorAction Stop | Where-Object { $_.Name -eq $ep.Port })) {
+                throw "Temporary queue or port still present for $($ep.Lane)."
+            }
+            Write-Host "Verified cleanup for $($ep.Lane) after $($wait.ElapsedMilliseconds) ms."
+        } catch { $cleanupErrors += "Line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)" }
     }
     try {
         if ([IO.Directory]::Exists($output)) {
