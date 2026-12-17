@@ -47,7 +47,10 @@ function Get-RongtaUsbHints {
     foreach ($device in (Get-CimInstance -ClassName Win32_PnPEntity -Filter $filter -ErrorAction Stop)) {
         $parts = $device.DeviceID -split '\\'
         if ($parts.Length -lt 3) { continue }
-        $hint = if ($parts[2] -match '&(USB[0-9]{3,})$') { $Matches[1] }
+        # Windows PowerShell 5.1 can serialize an empty statement result
+        # as an object. Assign an explicit null for devices with no hint.
+        $hint = $null
+        if ($parts[2] -match '&(USB[0-9]{3,})$') { $hint = [string]$Matches[1] }
         [pscustomobject]@{
             Bus = $parts[0]
             ModelId = $parts[1]
@@ -106,7 +109,8 @@ function Read-RongtaConfig([string] $Path) {
         }
         if ($targets.ContainsKey($port)) { throw "Duplicate destination '$port'. Use a different endpoint for each printer." }
         $targets[$port] = $true
-        $old = if ($fields['alongside']) { $entry.alongside }
+        $old = $null
+        if ($fields['alongside']) { $old = $entry.alongside }
         [pscustomobject]@{ Name = $name; Port = $port; IP = $ip; Alongside = $old }
     }
     # ConvertFrom-Json silently discards earlier identical keys. In this flat schema

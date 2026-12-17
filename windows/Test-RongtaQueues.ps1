@@ -146,7 +146,8 @@ try {
     $json = & $tool
     $inventory = ConvertFrom-Json $json
     Assert-Rongta ($json -notmatch 'private' -and $inventory.Printing.Queues.Count -eq 2) 'projected inventory'
-    Assert-Rongta ($inventory.UsbHints[0].PortHint -eq 'USB001' -and !$inventory.UsbHints[1].PortHint) 'port hint isolation'
+    $hints = ConvertTo-Json -InputObject $inventory.UsbHints -Compress
+    Assert-Rongta ($inventory.UsbHints[0].PortHint -eq 'USB001' -and $null -eq $inventory.UsbHints[1].PortHint) "port hint isolation ($hints)"
     $null = Invoke-RongtaApply
     Assert-Rongta ($fixture.Writes.Count -eq 4) 'idempotent second run'
 

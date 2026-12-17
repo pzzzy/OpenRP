@@ -1,6 +1,7 @@
 name: Test OpenRP
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -18,8 +19,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
@@ -33,10 +34,13 @@ jobs:
         shell: powershell
         run: |
           .\windows\Test-RongtaQueues.ps1
+      - if: runner.os == 'Windows' && !cancelled()
+        shell: powershell
+        run: |
           go build -o rongta.exe ./cmd/rongta
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\rongta.exe proof -out preview
-      - if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.loopback
+      - if: runner.os == 'Windows' && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.loopback
         shell: powershell
         run: |
           Start-Service Spooler
