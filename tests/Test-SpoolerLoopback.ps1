@@ -68,10 +68,16 @@ function Receive-TestBytes($Endpoint, [byte[]]$Buffer) {
         $Endpoint.Clients.Add($client)
         $client.ReceiveTimeout = 1000
     }
-    foreach ($client in $Endpoint.Clients) {
-        if (!$client.Available) { continue }
+    foreach ($client in $Endpoint.Clients.ToArray()) {
+        # Available stays zero on EOF. Read a pending FIN as well as data
+        # so TCPMON can finish the job and release the queue.
+        if (!$client.Client.Poll(0, [Net.Sockets.SelectMode]::SelectRead)) { continue }
         $n = $client.GetStream().Read($Buffer, 0, $Buffer.Length)
-        if ($n -eq 0) { continue }
+        if ($n -eq 0) {
+            $client.Close()
+            [void]$Endpoint.Clients.Remove($client)
+            continue
+        }
         if ($Endpoint.Sender -and $Endpoint.Sender -ne $client) {
             throw "Multiple payload connections on $($Endpoint.Queue)."
         }
@@ -98,6 +104,7 @@ try {
             Number = 0
             Clients = [Collections.Generic.List[Net.Sockets.TcpClient]]::new()
             Sender = $null
+            FinishedSending = $false
             Data = [IO.MemoryStream]::new()
             Expected = $null
         }
@@ -145,8 +152,17 @@ try {
                 if ($null -eq $settled) { $settled = $clock.ElapsedMilliseconds }
                 # Drain delayed bytes before declaring the streams equal.
                 if ($clock.ElapsedMilliseconds - $settled -ge 750) {
+                    foreach ($ep in $endpoints) {
+                        # Signal that the receiver has no status reply. Keep
+                        # reading until the spooler closes its end too.
+                        if (!$ep.FinishedSending -and $ep.Clients.Contains($ep.Sender)) {
+                            $ep.Sender.Client.Shutdown([Net.Sockets.SocketShutdown]::Send)
+                            $ep.FinishedSending = $true
+                        }
+                    }
                     $busy = @($endpoints | Where-Object { (Get-TestQueue $_).JobCount -ne 0 })
-                    if (!$busy.Count) { $passed = $true; break }
+                    $open = @($endpoints | Where-Object { $_.Clients.Contains($_.Sender) })
+                    if (!$busy.Count -and !$open.Count) { $passed = $true; break }
                 }
             }
         }
@@ -171,6 +187,8 @@ try {
         $child.Dispose()
     }
     foreach ($ep in $endpoints) {
+        foreach ($client in $ep.Clients) { $client.Close() }
+        $ep.Listener.Stop()
         try {
             if ($ep.QueueCreated) {
                 $null = Get-TestQueue $ep
@@ -184,9 +202,7 @@ try {
                     catch { if ($i -eq 11) { throw }; Start-Sleep -Milliseconds 250 }
                 }
             }
-        } catch { $cleanupErrors += $_.Exception.Message }
-        foreach ($client in $ep.Clients) { $client.Close() }
-        $ep.Listener.Stop()
+        } catch { $cleanupErrors += "Line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)" }
         $ep.Data.Dispose()
     }
     try {
