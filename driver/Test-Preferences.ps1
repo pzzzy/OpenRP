@@ -91,6 +91,7 @@ function New-Settings($Queue, [xml]$Capabilities, $Options) {
     $validated.ValidatedPrintTicket
 }
 
+
 function Save-Capture($Name, $Tag, $Width, $Rows, $Feed, $Cut, [byte[]]$DevMode = $null, $Pages = 1) {
     $prn = Join-Path $dir "$Tag.prn"
     if (Test-Path -LiteralPath $prn) { throw "Capture exists for $Tag" }
@@ -136,8 +137,7 @@ function Save-Capture($Name, $Tag, $Width, $Rows, $Feed, $Cut, [byte[]]$DevMode 
     (Get-FileHash -LiteralPath (Join-Path $preview 'receipt.png')).Hash
 }
 
-# The standard Unidrv Halftone control is in Advanced Options only.
-# PrintCapabilities exposes the four forms, three feeds and two cut choices.
+
 function Invoke-Matrix($Queue, [xml]$Capabilities) {
     $converter = [System.Printing.Interop.PrintTicketConverter]::new($Queue.Name, 1)
     try {
@@ -146,23 +146,31 @@ function Invoke-Matrix($Queue, [xml]$Capabilities) {
         $feeds = [ordered]@{ None = 0; Short = 80; Long = 160 }
         foreach ($form in $forms.Keys) {
             $width, $rows = $forms[$form]
-            $reference = $null
-            foreach ($feed in $feeds.Keys) {
-                foreach ($cut in 'None', 'Partial') {
-                    $settings = @{ MediaSize = $form; TailFeed = $feed; Cutter = $cut }
-                    $ticket = New-Settings $Queue $Capabilities $settings
-                    $mode = $converter.ConvertPrintTicketToDevMode($ticket, [System.Printing.Interop.BaseDevModeType]::PrinterDefault)
-                    $tag = "$form-$feed-$cut"
-                    $hash = Save-Capture $Queue.Name $tag $width $rows $feeds[$feed] $cut $mode
-                    if ($reference -and $reference -ne $hash) { throw "Finishing choices changed the image on $tag." }
-                    $reference = $hash
-                    $num++
+            $images = @{}
+            foreach ($ht in 'HT_PATSIZE_AUTO', 'HT_PATSIZE_4x4', 'HT_PATSIZE_8x8') {
+                foreach ($feed in $feeds.Keys) {
+                    foreach ($cut in 'None', 'Partial') {
+                        $settings = @{ MediaSize = $form; OutputQuality = $ht; TailFeed = $feed; Cutter = $cut }
+                        $ticket = New-Settings $Queue $Capabilities $settings
+                        $mode = $converter.ConvertPrintTicketToDevMode($ticket, [System.Printing.Interop.BaseDevModeType]::PrinterDefault)
+                        $tag = "$form-$ht-$feed-$cut"
+                        $hash = Save-Capture $Queue.Name $tag $width $rows $feeds[$feed] $cut $mode
+                        if ($images.ContainsKey($ht) -and $images[$ht] -ne $hash) {
+                            throw "Finishing choices changed the image on $tag."
+                        }
+                        $images[$ht] = $hash
+                        $num++
+                    }
                 }
+            }
+            if ($images.HT_PATSIZE_4x4 -eq $images.HT_PATSIZE_8x8) {
+                throw "No halftone difference visible for $form."
             }
         }
         Write-Host "Verified $num PrintTicket to DEVMODE to ESC/POS combinations."
     } finally { $converter.Dispose() }
 }
+
 
 function Test-QueueDefaults {
     $restore = @{}
