@@ -50,11 +50,13 @@ func need(t *testing.T, text string, lines ...string) {
 
 func TestPackage(t *testing.T) {
 	gpd, inf := source(t, "gpd"), source(t, "inf")
-	need(t, inf, `Model="OpenRP Receipt 203"`, `%Model%=OpenRP,OpenRP_Receipt_203`,
+	need(t, inf, `CatalogFile=OpenRP.cat`, `DefaultDestDir=66000`, `DriverIsolation=2`, `PnpLockdown=1`,
+		`Model="OpenRP Receipt 203"`, `%Model%=OpenRP,OpenRP_Receipt_203`,
 		`CopyFiles=@OpenRP.gpd`, `DataFile=OpenRP.gpd`, `OpenRP.gpd=1`,
 		`CoreDriverSections="{D20EA372-DD35-4950-9ED8-A6335AFE79F0},UNIDRV.OEM,UNIDRV_DATA"`,
 		`CoreDriverDependencies={D20EA372-DD35-4950-9ED8-A6335AFE79F0}`, `[PrinterPackageInstallation.amd64]`, `PackageAware=TRUE`)
-	need(t, gpd, `*ModelName: "OpenRP Receipt 203"`, `*GPDFileName: "OpenRP.gpd"`,
+	need(t, gpd, `*PrintSchemaPrivateNamespaceURI: "https://github.com/pzzzy/OpenRP/print/1"`,
+		`*ModelName: "OpenRP Receipt 203"`, `*GPDFileName: "OpenRP.gpd"`,
 		`*MasterUnits: PAIR(203,203)`, `*DPI: PAIR(203,203)`, `*TextDPI: PAIR(203,203)`,
 		`*RasterSendAllData?: TRUE`, `*SendMultipleRows?: TRUE`, `*MaxMultipleRowBytes: 1728`,
 		`*OutputDataFormat: H_BYTE`, `*MirrorRasterByte?: FALSE`, `*EjectPageWithFF?: FALSE`,

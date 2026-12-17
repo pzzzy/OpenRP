@@ -22,9 +22,21 @@ foreach ($file in 'OpenRP.inf','OpenRP.gpd','OpenRP.cat') {
     Copy-Item -LiteralPath "$PWD\unsigned\$file" -Destination $package
 }
 $cat = Join-Path $package 'OpenRP.cat'
+function Assert-PackageRejected($Expected) {
+    try {
+        .\driver\Install-Minidriver.ps1 -Package $package
+    } catch {
+        if ($_.Exception.Message -notlike $Expected) { throw }
+        Write-Host "Rejected as expected. $($_.Exception.Message)"
+        return
+    }
+    throw "Failed to reject the invalid package."
+}
+
 $cert = $null
 $stores = 'Root','TrustedPublisher'
 try {
+    Assert-PackageRejected '*trusted signed catalog*'
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy NonExportable -HashAlgorithm SHA256 -Subject "CN=$tag" -NotAfter (Get-Date).AddHours(1)
     $id = $cert.Thumbprint
     & $signTool.FullName sign /fd SHA256 /sha1 $id $cat
@@ -40,7 +52,14 @@ try {
         & $signTool.FullName verify /pa /c $cat (Join-Path $package $file)
         if ($LASTEXITCODE) { throw "Catalog verification failed for $file." }
     }
+    # Prove the preflight rejects even a one-byte edit next to a valid CAT.
+    $gpd = Join-Path $package 'OpenRP.gpd'
+    [IO.File]::AppendAllText($gpd, ' ')
+    Assert-PackageRejected '*OpenRP.gpd differs*'
+    Copy-Item -LiteralPath "$PWD\unsigned\OpenRP.gpd" -Destination $gpd -Force
+    .\driver\Install-Minidriver.ps1 -Package $package
     .\driver\Install-Minidriver.ps1 -Package $package -Apply
+    Assert-PackageRejected '*already installed*'
 } finally {
     if ($cert) {
         foreach ($store in $stores) {
@@ -58,11 +77,32 @@ try {
         Add-Printer -Name $name -DriverName $model -PortName 'FILE:' -Comment $tag
         $queues += $name
     }
+    # Keep each diagnostic independent so a rendering failure doesn't hide
+    # a Windows UI failure or prevent an inspection of the other print API.
+    $output = Join-Path $PWD 'captures'
+    $null = New-Item -Path $output -ItemType Directory
+    $failed = @()
     try {
-        .\driver\Test-Preferences.ps1 -QueueA $queues[0] -QueueB $queues[1] -OutputDirectory "$PWD\captures" -Exe "$PWD\rongta.exe"
-    } finally {
-        .\driver\Test-Dialog.ps1 -Queue $queues[0] -OutputDirectory "$PWD\captures"
+        .\driver\Test-Preferences.ps1 -QueueA $queues[0] -QueueB $queues[1] -OutputDirectory "$output\gdi" -Exe "$PWD\rongta.exe"
+    } catch {
+        $failed += 'GDI preferences'
+        Write-Warning "$($_.Exception) $($_.ScriptStackTrace)"
     }
+    try {
+        .\driver\Test-Dialog.ps1 -Queue $queues[0] -OutputDirectory $output
+    } catch {
+        $failed += 'Printing Preferences UI'
+        Write-Warning "$($_.Exception) $($_.ScriptStackTrace)"
+    }
+    try {
+        .\driver\Capture-Probe.ps1 -Queue $queues[1] -OutputFile "$output\probe.prn"
+        .\rongta.exe inspect -file "$output\probe.prn" -out "$output\probe"
+        if ($LASTEXITCODE) { throw 'Capture-Probe output was invalid.' }
+    } catch {
+        $failed += 'PrintDocument'
+        Write-Warning "$($_.Exception) $($_.ScriptStackTrace)"
+    }
+    if ($failed.Count) { throw "Failed checks [$($failed -join ', ')]." }
 } finally {
     foreach ($name in $queues) {
         $q = Get-Printer -Name $name
