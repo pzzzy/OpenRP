@@ -142,6 +142,7 @@ function Invoke-Matrix($Queue, [xml]$Capabilities) {
     $converter = [System.Printing.Interop.PrintTicketConverter]::new($Queue.Name, 1)
     try {
         $num = 0
+        $quality = @{HT_PATSIZE_AUTO='Automatic'; HT_PATSIZE_4x4='Draft'; HT_PATSIZE_8x8='High'}
         $forms = [ordered]@{ Roll80x100 = 576,800; Roll80x50 = 576,400; Roll80x200 = 576,1600; Roll58x100 = 384,800 }
         $feeds = [ordered]@{ None = 0; Short = 80; Long = 160 }
         foreach ($form in $forms.Keys) {
@@ -150,7 +151,7 @@ function Invoke-Matrix($Queue, [xml]$Capabilities) {
             foreach ($ht in 'HT_PATSIZE_AUTO', 'HT_PATSIZE_4x4', 'HT_PATSIZE_8x8') {
                 foreach ($feed in $feeds.Keys) {
                     foreach ($cut in 'None', 'Partial') {
-                        $settings = @{ MediaSize = $form; OutputQuality = $ht; TailFeed = $feed; Cutter = $cut }
+                        $settings = @{ MediaSize = $form; OutputQuality = $quality[$ht]; TailFeed = $feed; Cutter = $cut }
                         $ticket = New-Settings $Queue $Capabilities $settings
                         $mode = $converter.ConvertPrintTicketToDevMode($ticket, [System.Printing.Interop.BaseDevModeType]::PrinterDefault)
                         $tag = "$form-$ht-$feed-$cut"
