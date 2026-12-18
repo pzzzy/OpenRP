@@ -52,10 +52,10 @@ def archive(flavor, members):
 def driver_bundle(directory, kit, source):
     # Only the three unsigned WDK outputs, alongside the source and tools.
     # Never glob a staging folder that might contain signing credentials.
-    members = {key: value for key, value in source.items() if key.startswith("driver/")}
-    members.update(kit)
+    members = {key: value for key, value in source.items()
+               if key.startswith("driver/") and key != "driver/START-HERE.md"}
+    members.update({key: value for key, value in kit.items() if key != "START-HERE.txt"})
     members["README.md"] = ROOT / "driver" / "START-HERE.md"
-    members.pop("START-HERE.txt", None)
     for name in ("OpenRP.inf", "OpenRP.gpd", "OpenRP.cat"):
         path = directory / name
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:

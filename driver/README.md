@@ -27,9 +27,16 @@ Bold indicates defaults. Set preferences independently on each named queue under
 
 ## What the automated lab checks
 
-The [native Windows workflow](../.github/workflows/driver.yml) builds the driver on a fresh VM, checks refusal of unsigned, modified and already installed packages and creates two unshared FILE: queues. It exercises the Windows [DocumentProperties](https://learn.microsoft.com/en-us/windows/win32/printdocs/documentproperties) dialog and reads the actual controls. Captures include the print capabilities and ticket XML, screenshots of just the driver dialogs, GDI print streams and decoded PNGs. Only synthetic jobs are saved in the diagnostic artifact. Nothing is sent to a physical printer.
+The [native Windows workflow](https://github.com/pzzzy/OpenRP/actions/workflows/driver.yml) builds the driver on a fresh VM, checks refusal of unsigned, modified and already installed packages and creates two unshared FILE: queues. It exercises the Windows [DocumentProperties](https://learn.microsoft.com/en-us/windows/win32/printdocs/documentproperties) dialog and reads the actual controls. Captures include the print capabilities and ticket XML, screenshots of just the driver dialogs, GDI print streams and decoded PNGs. Only synthetic jobs are saved in the diagnostic artifact. Nothing is sent to a physical printer.
 
 The [GDI test](Test-Preferences.ps1) selects paper, extra feed and cut through Windows PrintTicket, then converts to the job's DEVMODE. The Windows provider omits Halftone from its capability XML on this system. The test therefore selects the 4 × 4 and 8 × 8 patterns through Advanced Options on the job itself. It writes different user preferences on the two disposable queues, reopens them in reverse order, renders their jobs and restores the original selections. A separate [PrintDocument probe](Capture-Probe.ps1) checks how a Windows application inherits the user's defaults. The [Go checks](capture_test.go) inspect every solid dot against the drawing instructions, compare gray coverage and check each feed and cut command, including two-page output.
+
+The loopback test reuses the saved tickets on two new OpenRP queues backed by separate local Standard TCP/IP ports. It starts both GDI jobs concurrently, compares each received stream byte for byte with its FILE: reference and verifies removal of the test queues and ports. This covers the Windows network print path up to the local receiver. USB enumeration, actual LAN delivery, paper motion and cutting still require hardware.
+
+| Job | What OpenRP should send |
+|---|---|
+| A, two 80 × 50 mm pages | Two 576 × 400 rasters in order, 80 units of extra feed and one partial cut after the second page |
+| B, one 58 × 100 mm page | One 384 × 800 raster, 160 units of extra feed and no cut |
 
 To review a run on another machine, download the **OpenRP-captures** artifact from the matching GitHub Actions run and extract it into an empty folder called `captures`. In the corresponding source tree with Go 1.23 or newer, run the following. No printer, Windows installation or WDK is needed for replay.
 
@@ -40,10 +47,14 @@ go test -count=1 -run TestWindowsCaptures -v ./driver
 
 ## Build the package
 
-From the repository root, use Windows PowerShell 5.1 on x64 Windows. Choose an output directory that does not exist.
+On a successful run, the **OpenRP-…-driver-x64-unsigned.zip** artifact includes the catalog, setup scripts, guide and CLI. The smaller **OpenRP-unsigned-x64** artifact contains only the three files for signing. The [stable field kit](https://github.com/pzzzy/OpenRP/releases/tag/v0.1.0) does not install this driver.
+
+To build locally from the repository root, use Windows PowerShell 5.1 on x64 Windows. Choose an output directory that does not exist.
 
 ```powershell
 .\driver\Build-Minidriver.ps1 -FetchTools -Destination .\dist\unsigned
+# Optional preview ZIP with Go and Python installed
+python scripts/package.py --unsigned-driver dist/unsigned
 ```
 
 This downloads [Microsoft WDK 10.0.26100.6584](https://www.nuget.org/packages/Microsoft.Windows.WDK.x64/10.0.26100.6584) to a scratch directory and checks the pinned SHA-256 digest before extraction. Omit `-FetchTools` to use GPDCheck, InfVerif and Inf2Cat from PATH. The build canonicalizes line endings, checks all six features, runs InfVerif /h and creates an **unsigned** catalog for the [listed x64 targets](Build-Minidriver.ps1). It never adds a printer or certificate. The build output must contain exactly `OpenRP.inf`, `OpenRP.gpd` and `OpenRP.cat`.

@@ -7,6 +7,7 @@ on:
       - 'driver/**'
       - 'escpos/**'
       - 'cmd/rongta/**'
+      - 'scripts/package.py'
       - 'tests/Test-DriverLab.ps1'
       - 'tests/Test-SpoolerLoopback.ps1'
       - '.github/workflows/driver.yml'
@@ -48,6 +49,13 @@ jobs:
           go test -count=1 -run TestWindowsCaptures -v ./driver
       - name: Compare concurrent GDI jobs on two Standard TCP/IP ports to FILE captures
         run: .\tests\Test-SpoolerLoopback.ps1 -Run -NativeCaptures "$PWD\captures\gdi"
+      - name: Package the unsigned preview with the setup guide
+        run: python scripts/package.py --unsigned-driver unsigned
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/OpenRP-*-driver-x64-unsigned.zip
+          archive: false
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
         with:
