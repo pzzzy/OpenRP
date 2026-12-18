@@ -20,7 +20,13 @@ function Invoke-Launcher([string]$Arguments, [switch]$Reject) {
     if (Test-Path $failure) { Remove-Item -LiteralPath $failure }
     $p = Start-Process -FilePath $exe -ArgumentList "--lab $Arguments" -Wait -PassThru
     if (Test-Path $failure) { Get-Content -LiteralPath $failure | Write-Host }
-    if (($p.ExitCode -ne 0) -ne $Reject.IsPresent) { throw "Unexpected launcher result $($p.ExitCode)." }
+    if (($p.ExitCode -ne 0) -ne $Reject.IsPresent) {
+        Get-PrinterDriver | Where-Object Name -like 'OpenRP*' | Format-List *
+        Get-PrinterPort | Where-Object Name -like 'OpenRP*' | Format-List Name,PortMonitor
+        Get-WinEvent -LogName Microsoft-Windows-PrintService/Admin -MaxEvents 12 -ErrorAction SilentlyContinue |
+            Select-Object Id,Message | Format-List
+        throw "Unexpected launcher result $($p.ExitCode)."
+    }
     $global:LASTEXITCODE = 0
 }
 function Assert-NoTrust {

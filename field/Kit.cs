@@ -66,6 +66,22 @@ static class Kit
         }
     }
 
+    // The shell can reject a script before it executes any setup code.
+    // Only unwind files from this call, before any ownership record exists.
+    static void UndoStage()
+    {
+        using (var registration = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenRP-Field")) {
+            if (registration != null || !Installed) return;
+        }
+        Verify();
+        foreach (string record in new [] { "driver.json","driver.json.new","queues.json","queues.json.new" })
+            if (File.Exists(Path.Combine(Root, record))) return;
+        foreach (string resource in This.GetManifestResourceNames().Where(n => n.StartsWith("kit.")))
+            File.Delete(Path.Combine(Root, resource.Substring(4).Replace('+', '\\')));
+        foreach (string dir in new [] { @"driver\package","driver","signed","" })
+            Directory.Delete(Path.Combine(Root,dir), false);
+    }
+
     static void Verify()
     {
         foreach (string path in new [] { "", "driver", @"driver\package", "signed" }) {
@@ -208,7 +224,11 @@ static class Kit
             if (!Lab && !Confirm("Remove OpenRP test queues, unused test ports, driver, package and remaining test trust?\n\nClose print settings and wait for all test jobs to finish first.")) return 1223;
             if (!Installed) return 0;
         }
-        Invoke(action,"Preview",a,b);
+        try { Invoke(action,"Preview",a,b); }
+        catch {
+            if (action == "Install") UndoStage();
+            throw;
+        }
         return 0;
     }
 
@@ -229,7 +249,7 @@ static class Kit
                 if (args[1] == "Report") {
                     var preview = Invoke("Preview","Preview",null,null);
                     using (var img = Dashboard.Decode(preview)) {
-                        if (img.Width != 576 || img.Height != 800) throw new IOException("Wrong geometry.");
+                        if (img.Width != 576 || img.Height != 800 || Convert.ToInt32(preview["feed"]) != 0 || (string)preview["cut"] != "none") throw new IOException("Wrong geometry.");
                     }
                     Note("Preview",0,preview["sha256"]);
                     Export(Path.Combine(Path.GetDirectoryName(This.Location),"report.zip"));

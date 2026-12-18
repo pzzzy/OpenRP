@@ -24,9 +24,10 @@ function Invoke-KitPreview {
     $decoded = Join-Path $folder.FullName 'decoded'
     $png = Join-Path $decoded 'receipt.png'
     $null = & "$PSScriptRoot\driver\Capture-Probe.ps1" -Queue $queue.Name -OutputFile $capture
-    $null = & "$PSScriptRoot\rongta.exe" inspect -file $capture -out $decoded
+    $summary = & "$PSScriptRoot\rongta.exe" inspect -file $capture -out $decoded
     if ($LASTEXITCODE -ne 0 -or ![IO.File]::Exists($png)) { throw 'Could not decode the Windows print stream.' }
-    return $png
+    if ($summary -notmatch ' bands  feed ([0-9]+)  cut (none|partial|full) ') { throw 'Missing receipt finishing details.' }
+    return [pscustomobject]@{ png = $png; feed = [int]$Matches[1]; cut = $Matches[2] }
 }
 
 # The same 384-dot-wide design fits both roll widths. Only the Windows

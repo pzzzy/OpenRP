@@ -143,12 +143,12 @@ sealed class Dashboard : Form
     {
         using (var image = Decode(data))
         using (var window = new Form()) {
-            string size = image.Width + " x " + image.Height + " dots";
-            Kit.Note("Preview",0,new { image.Width, image.Height, sha256 = data["sha256"] });
-            Line("Paperless capture decoded at " + size + ".");
+            string size = image.Width + " x " + image.Height + " dots   /   feed " + data["feed"] + "   /   cut " + data["cut"];
+            Kit.Note("Preview",0,new { image.Width, image.Height, sha256 = data["sha256"], feed = data["feed"], cut = data["cut"] });
+            Line("Paperless    " + size);
             window.Text = "Windows output   /   " + size;
             window.StartPosition = FormStartPosition.CenterParent;
-            window.ClientSize = new Size(440,560);
+            window.ClientSize = new Size(545,560);
             window.BackColor = Color.FromArgb(224,233,238);
             window.Controls.Add(new PictureBox { Image = image, Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom });
             window.ShowDialog(this);

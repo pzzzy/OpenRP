@@ -22,6 +22,9 @@ driver/Test-Minidriver.ps1 driver/package/OpenRP.gpd driver/package/OpenRP.inf
 driver/Build-Minidriver.ps1 driver/Install-Minidriver.ps1
 driver/Dialog.cs driver/Preferences.cs driver/Test-Dialog.ps1 driver/Test-Preferences.ps1
 tests/Test-DriverLab.ps1
+.github/workflows/field.yml field/Build.ps1 field/Control.ps1 field/Dashboard.cs field/Kit.cs
+field/Lifecycle.ps1 field/Probes.ps1 field/Queues.ps1 field/START-HERE.txt field/README.md
+tests/Test-Kit.ps1 tests/Test-KitReceipts.ps1
 tests/Test-SpoolerLoopback.ps1 scripts/package.py
 research/extract.py research/check_write_status.py research/check_monitor.py
 research/check_selector.py research/fix_printertool.py research/README.md

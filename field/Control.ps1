@@ -163,9 +163,17 @@ try {
             $phase = 9
             Assert-KitDriver
             $dest = Join-Path ([IO.Path]::GetTempPath()) ('OpenRP-' + [guid]::NewGuid().ToString('N'))
-            $png = Invoke-KitPreview -Destination $dest
-            $result = [pscustomobject]@{ image = [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)); sha256 = (Get-FileHash -LiteralPath "$dest\probe.prn").Hash }
-            Remove-Item -LiteralPath $dest -Recurse -Force
+            try {
+                $capture = Invoke-KitPreview -Destination $dest
+                $result = [pscustomobject]@{
+                    image = [Convert]::ToBase64String([IO.File]::ReadAllBytes($capture.png))
+                    sha256 = (Get-FileHash -LiteralPath "$dest\probe.prn").Hash
+                    feed = $capture.feed
+                    cut = $capture.cut
+                }
+            } finally {
+                if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+            }
         }
         Preferences {
             $phase = 9

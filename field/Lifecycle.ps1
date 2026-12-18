@@ -152,6 +152,30 @@ function Install-KitDriver {
     Assert-KitDriver
 }
 
+# Remove-PrinterDriver can fail when Unidrv files are shared with other
+# drivers. Ask the spooler to discard only files it no longer needs.
+function Remove-KitRegistration {
+    if (!('OpenRP.Spooler' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace OpenRP {
+    public static class Spooler {
+        [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)]
+        private static extern bool DeletePrinterDriverEx(string server, string environment,
+            string driver, uint flags, uint version);
+        public static int Remove() {
+            const uint DPD_DELETE_UNUSED_FILES = 1;
+            return DeletePrinterDriverEx(null, "Windows x64", "OpenRP Receipt 203",
+                DPD_DELETE_UNUSED_FILES, 0) ? 0 : Marshal.GetLastWin32Error();
+        }
+    }
+}
+'@
+    }
+    return [OpenRP.Spooler]::Remove()
+}
+
 function Remove-KitDriver {
     $state = Get-KitDriverState
     # A power interruption can leave the uncommitted update alongside
@@ -162,7 +186,7 @@ function Remove-KitDriver {
     # The spooler can retain a handle briefly after queue deletion. Never
     # restart it or force another device off a package still in use.
     $reason = 'checking registration'
-    for ($attempt = 0; $attempt -le 16; $attempt++) {
+    for ($attempt = 0; $attempt -le 8; $attempt++) {
         if ($attempt) { Start-Sleep -Milliseconds 750 }
         if (Get-Printer -ErrorAction Stop | Where-Object { $_.DriverName -eq $kitModel }) {
             throw 'Another queue still uses OpenRP. Remove or reassign it before retrying Uninstall.'
@@ -173,7 +197,7 @@ function Remove-KitDriver {
             Remove-Item -LiteralPath $kitDriverState -ErrorAction Stop
             return
         }
-        if ($attempt -eq 16) { break }
+        if ($attempt -eq 8) { break }
         if ($registered.Count) {
             if ($registered.Count -ne 1 -or !$pkg -or $registered[0].InfPath -ne $pkg.OriginalFileName) {
                 throw 'The registered driver does not match the staged package. No driver removed.'
@@ -183,7 +207,9 @@ function Remove-KitDriver {
                 Remove-PrinterDriver -Name $kitModel -RemoveFromDriverStore -Confirm:$false -ErrorAction Stop
                 $reason = 'waiting for the print provider'
             } catch {
-                $reason = "Remove-PrinterDriver $($_.Exception.Message)"
+                $provider = $_.FullyQualifiedErrorId
+                $status = Remove-KitRegistration
+                $reason = "Remove-PrinterDriver $provider. Spooler code $status."
             }
         } else {
             $out = & "$([Environment]::SystemDirectory)\pnputil.exe" /delete-driver $pkg.Driver

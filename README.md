@@ -17,6 +17,8 @@ Extract the ZIP and open `START-HERE.txt`. The kit is an unsigned field test for
 
 The [driver preview](driver/README.md) gives each Windows queue its own settings under **Printing preferences → Advanced**. These apply to jobs rendered through the Windows driver. Printer Bot’s **Thermal printer (ESC/POS)** mode sends pre-rendered bytes and keeps its own controls. After the signed driver is installed, `.\windows\Start-RongtaTest.ps1 -Native` plans a single queue per printer for **both** types of jobs. WinPrint passes application-supplied RAW ESC/POS through unchanged. The v0.1.0 field kit linked above works independently of the preview.
 
+For a dedicated Windows test PC, the [self-signed OpenRP Test app](field/README.md) packages the driver, setup, paperless preview, Windows and RAW receipt tests, diagnostic export and uninstaller together. The [quick start](field/START-HERE.txt) explains how to try two devices without changing their existing queues.
+
 ![OpenRP Receipt 203 Advanced Options on Windows](driver/advanced.png)
 
 ## What we found
