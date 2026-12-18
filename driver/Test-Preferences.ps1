@@ -205,6 +205,9 @@ function Test-QueueDefaults {
                 # A separate application reads the user's defaults itself,
                 # without receiving our PrintTicket or private DEVMODE.
                 $side = if ($name -eq $QueueA) { 'A' } else { 'B' }
+                $file = [IO.File]::Open("$dir\user-$side.xml", 'CreateNew')
+                try { $q.UserPrintTicket.SaveTo($file) }
+                finally { $file.Dispose() }
                 & "$PSScriptRoot\Capture-Probe.ps1" -Queue $name -OutputFile "$dir\app-$side.prn"
                 if ($name -eq $QueueA) {
                     $null = Save-Capture $name 'user-A-two-pages' 576 400 80 partial $mode 2

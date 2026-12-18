@@ -10,6 +10,8 @@
     No printer, external address, driver installation, or queue name is needed.
     The test creates two uniquely named queues and Standard TCP/IP ports,
     compares each captured job to its own .prn, and cleans up in finally.
+    The driver workflow can also pass -NativeCaptures to repeat its two
+    verified GDI jobs using OpenRP Receipt 203 and compare them to FILE:.
     This covers Windows queue routing and RAW bytes. USB and printer
     hardware need a separate physical test.
     Do not change printer configuration during the test. Terminating the host
@@ -19,7 +21,8 @@
 [CmdletBinding()]
 param(
     [switch] $Run,
-    [string] $Exe = "$PSScriptRoot\..\rongta.exe"
+    [string] $Exe = "$PSScriptRoot\..\rongta.exe",
+    [string] $NativeCaptures
 )
 
 if (!$Run) {
@@ -34,11 +37,17 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     throw 'Use an elevated Windows PowerShell session.'
 }
 $driver = 'Generic / Text Only'
+if ($NativeCaptures) {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use the disposable native driver workflow.' }
+    $driver = 'OpenRP Receipt 203'
+    Add-Type -AssemblyName System.Printing, ReachFramework
+    Add-Type -Path "$PSScriptRoot\..\driver\Preferences.cs"
+}
 if ((Get-Service -Name Spooler).Status -ne 'Running') { throw 'The Spooler service is stopped.' }
 if (!(Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) { throw "Install $driver on the test worker first." }
 $program = Get-Item -LiteralPath $Exe
 if ($program.PSIsContainer -or $program.Extension -ne '.exe') { throw 'Expected the built rongta.exe.' }
-$tag = 'RongtaProof-' + [guid]::NewGuid().ToString('N')
+$tag = 'RongtaProof-' + [guid]::NewGuid().ToString('N').Substring(0,16)
 Write-Host "Temporary resources use prefix $tag"
 
 function Assert-TestPort($Endpoint) {
@@ -57,6 +66,19 @@ function Get-TestQueue($Endpoint) {
         throw "Ownership or binding changed for $($Endpoint.Queue)."
     }
     $q
+}
+
+function Get-LoopbackMode($Endpoint) {
+    $lane = $Endpoint.Lane
+    $path = Join-Path $NativeCaptures "user-$lane.xml"
+    $stream = [IO.File]::OpenRead($path)
+    try { $ticket = [System.Printing.PrintTicket]::new($stream) }
+    finally { $stream.Dispose() }
+    $converter = [System.Printing.Interop.PrintTicketConverter]::new($Endpoint.Queue, 1)
+    try {
+        $mode = $converter.ConvertPrintTicketToDevMode($ticket, [System.Printing.Interop.BaseDevModeType]::PrinterDefault)
+        return ,$mode
+    } finally { $converter.Dispose() }
 }
 
 function Receive-TestBytes($Endpoint, [byte[]]$Buffer) {
@@ -89,6 +111,7 @@ function Receive-TestBytes($Endpoint, [byte[]]$Buffer) {
 
 $endpoints = @()
 $child = $null
+$render = $null
 $cleanupErrors = @()
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $tag)
 $output = Join-Path $work.FullName 'tickets'
@@ -125,20 +148,34 @@ try {
             throw "Expected an idle RAW queue for $($ep.Lane)."
         }
     }
-    $start = [Diagnostics.ProcessStartInfo]::new()
-    $start.FileName = $program.FullName
-    $start.WorkingDirectory = $work.FullName
-    $start.UseShellExecute = $false
-    $start.Arguments = "proof -a $($endpoints[0].Queue) -b $($endpoints[1].Queue) -send -out tickets"
-    $child = [Diagnostics.Process]::Start($start)
+    if ($NativeCaptures) {
+        $a, $b = $endpoints
+        $a.Expected = [IO.File]::ReadAllBytes((Join-Path $NativeCaptures 'user-A-two-pages.prn'))
+        $b.Expected = [IO.File]::ReadAllBytes((Join-Path $NativeCaptures 'user-B.prn'))
+        $modeA = Get-LoopbackMode $a
+        $modeB = Get-LoopbackMode $b
+        foreach ($ep in $endpoints) {
+            Assert-TestPort $ep
+            $null = Get-TestQueue $ep
+        }
+        $render = [OpenRP.Capture]::RenderPair($a.Queue, $modeA, $b.Queue, $modeB)
+    } else {
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = $program.FullName
+        $start.WorkingDirectory = $work.FullName
+        $start.UseShellExecute = $false
+        $start.Arguments = "proof -a $($endpoints[0].Queue) -b $($endpoints[1].Queue) -send -out tickets"
+        $child = [Diagnostics.Process]::Start($start)
+    }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $buffer = [byte[]]::new(16384)
     $settled = $null
     $passed = $false
     while ($clock.Elapsed.TotalSeconds -lt 45) {
         foreach ($ep in $endpoints) { Receive-TestBytes $ep $buffer }
-        if ($child.HasExited) {
-            if ($child.ExitCode -ne 0) { throw "Proof exited with code $($child.ExitCode)." }
+        if (($child -and $child.HasExited) -or ($render -and $render.IsCompleted)) {
+            if ($render) { $render.GetAwaiter().GetResult() }
+            if ($child -and $child.ExitCode -ne 0) { throw "Proof exited with code $($child.ExitCode)." }
             $complete = $true
             foreach ($ep in $endpoints) {
                 if ($null -eq $ep.Expected) {

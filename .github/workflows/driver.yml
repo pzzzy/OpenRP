@@ -8,6 +8,7 @@ on:
       - 'escpos/**'
       - 'cmd/rongta/**'
       - 'tests/Test-DriverLab.ps1'
+      - 'tests/Test-SpoolerLoopback.ps1'
       - '.github/workflows/driver.yml'
 permissions:
   contents: read
@@ -45,6 +46,8 @@ jobs:
         run: |
           $env:OPENRP_CAPTURE_DIR = "$PWD\captures"
           go test -count=1 -run TestWindowsCaptures -v ./driver
+      - name: Compare concurrent GDI jobs on two Standard TCP/IP ports to FILE captures
+        run: .\tests\Test-SpoolerLoopback.ps1 -Run -NativeCaptures "$PWD\captures\gdi"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

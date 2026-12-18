@@ -1,6 +1,7 @@
 // Test-only Win32 drawing. No spooler configuration or driver-specific DEVMODE offsets.
 using System;
 using System.ComponentModel;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 
 namespace OpenRP
@@ -67,6 +68,15 @@ namespace OpenRP
                     DeleteObject(shade);
                 }
             }
+        }
+
+        // The loopback test passes two job-specific DEVMODEs prepared on
+        // Windows. Neither thread depends on the system default printer.
+        public static Task RenderPair(string queueA, byte[] a, string queueB, byte[] b)
+        {
+            return Task.WhenAll(
+                Task.Run(() => Render(queueA, null, a, 2)),
+                Task.Run(() => Render(queueB, null, b, 1)));
         }
 
         // DOCINFO.lpszOutput supplies a local filename in lieu of the FILE: dialog.
