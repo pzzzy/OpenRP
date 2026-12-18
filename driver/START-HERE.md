@@ -19,4 +19,6 @@ This package is for testing native Windows **Printing preferences** with Rongta 
 
 The default preview should be 576 × 800 dots, with two narrow vertical bars, eight gray steps, a black rectangle, no extra feed and no cut. Open `probe\receipt.png`. Change one setting at a time and compare captures before using paper. The probe accepts only an unshared local FILE: queue.
 
+After checking the file captures, run `.\windows\Start-RongtaTest.ps1 -Native` to plan queues for two physical printers. Each queue supports both Windows-rendered pages and application-provided ESC/POS. The helper's PRINT test sends RAW data and bypasses graphical preferences.
+
 Use `driver/README.md` for the full lab procedure and rollback. No vendor files, signing keys or trusted certificates are included.

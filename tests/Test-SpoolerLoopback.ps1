@@ -12,6 +12,7 @@
     compares each captured job to its own .prn, and cleans up in finally.
     The driver workflow can also pass -NativeCaptures to repeat its two
     verified GDI jobs using OpenRP Receipt 203 and compare them to FILE:.
+    It submits RAW ESC/POS to those same queues between two GDI passes.
     This covers Windows queue routing and RAW bytes. USB and printer
     hardware need a separate physical test.
     Do not change printer configuration during the test. Terminating the host
@@ -69,12 +70,25 @@ function Get-TestQueue($Endpoint, $ExpectedPort = $Endpoint.Port) {
     $q
 }
 
-function Get-LoopbackMode($Endpoint) {
+function Get-LoopbackMode($Endpoint, [bool]$Initialize) {
     $lane = $Endpoint.Lane
-    $path = Join-Path $NativeCaptures "user-$lane.xml"
-    $stream = [IO.File]::OpenRead($path)
-    try { $ticket = [System.Printing.PrintTicket]::new($stream) }
-    finally { $stream.Dispose() }
+    # Only set the test user's preferences once. The final GDI pass must
+    # inherit the same settings after the intervening raw jobs.
+    $server = [System.Printing.LocalPrintServer]::new()
+    try {
+        if ($Initialize) {
+            $path = Join-Path $NativeCaptures "user-$lane.xml"
+            $stream = [IO.File]::OpenRead($path)
+            $q = $server.GetPrintQueue($Endpoint.Queue)
+            try {
+                $q.UserPrintTicket = [System.Printing.PrintTicket]::new($stream)
+                $q.Commit()
+            } finally { $stream.Dispose(); $q.Dispose() }
+        }
+        $q = $server.GetPrintQueue($Endpoint.Queue)
+        try { $ticket = $q.UserPrintTicket }
+        finally { $q.Dispose() }
+    } finally { $server.Dispose() }
     $converter = [System.Printing.Interop.PrintTicketConverter]::new($Endpoint.Queue, 1)
     try {
         $mode = $converter.ConvertPrintTicketToDevMode($ticket, [System.Printing.Interop.BaseDevModeType]::PrinterDefault)
@@ -142,80 +156,96 @@ try {
         Add-Printer -Name $ep.Queue -PortName $ep.Port -DriverName $driver -Comment $tag -PrintProcessor winprint -Datatype RAW -ErrorAction Stop
         $ep.QueueCreated = $true
     }
-    foreach ($ep in $endpoints) {
-        Assert-TestPort $ep
-        $q = Get-TestQueue $ep
-        if ($q.PrintProcessor -ne 'winprint' -or $q.Datatype -ne 'RAW' -or $q.JobCount -ne 0) {
-            throw "Expected an idle RAW queue for $($ep.Lane)."
-        }
-    }
-    if ($NativeCaptures) {
-        $a, $b = $endpoints
-        $a.Expected = [IO.File]::ReadAllBytes((Join-Path $NativeCaptures 'user-A-two-pages.prn'))
-        $b.Expected = [IO.File]::ReadAllBytes((Join-Path $NativeCaptures 'user-B.prn'))
-        $modeA = Get-LoopbackMode $a
-        $modeB = Get-LoopbackMode $b
+    $passes = if ($NativeCaptures) { 'GDI','RAW','GDI-again' } else { 'RAW' }
+    foreach ($pass in $passes) {
+        Write-Host "Testing $pass using $driver on the same two queues."
+        $render = $null
         foreach ($ep in $endpoints) {
+            $ep.Data.SetLength(0)
+            $ep.Data.Position = 0
+            $ep.Expected = $null
+            $ep.Sender = $null
+            $ep.FinishedSending = $false
             Assert-TestPort $ep
-            $null = Get-TestQueue $ep
+            $q = Get-TestQueue $ep
+            if ($q.PrintProcessor -ne 'winprint' -or $q.Datatype -ne 'RAW' -or $q.JobCount -ne 0) {
+                throw "Expected an idle RAW queue for $($ep.Lane)."
+            }
         }
-        $render = [OpenRP.Capture]::RenderPair($a.Queue, $modeA, $b.Queue, $modeB)
-    } else {
-        $start = [Diagnostics.ProcessStartInfo]::new()
-        $start.FileName = $program.FullName
-        $start.WorkingDirectory = $work.FullName
-        $start.UseShellExecute = $false
-        $start.Arguments = "proof -a $($endpoints[0].Queue) -b $($endpoints[1].Queue) -send -out tickets"
-        $child = [Diagnostics.Process]::Start($start)
-    }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    $buffer = [byte[]]::new(16384)
-    $settled = $null
-    $passed = $false
-    while ($clock.Elapsed.TotalSeconds -lt 45) {
-        foreach ($ep in $endpoints) { Receive-TestBytes $ep $buffer }
-        if (($child -and $child.HasExited) -or ($render -and $render.IsCompleted)) {
-            if ($render) { [void]$render.GetAwaiter().GetResult() }
-            if ($child -and $child.ExitCode -ne 0) { throw "Proof exited with code $($child.ExitCode)." }
-            $complete = $true
+        if ($pass -ne 'RAW') {
+            $a, $b = $endpoints
+            $a.Expected = [IO.File]::ReadAllBytes((Join-Path $NativeCaptures 'user-A-two-pages.prn'))
+            $b.Expected = [IO.File]::ReadAllBytes((Join-Path $NativeCaptures 'user-B.prn'))
+            $modeA = Get-LoopbackMode $a ($pass -eq 'GDI')
+            $modeB = Get-LoopbackMode $b ($pass -eq 'GDI')
             foreach ($ep in $endpoints) {
-                if ($null -eq $ep.Expected) {
-                    $ep.Expected = [IO.File]::ReadAllBytes((Join-Path $output "$($ep.Lane).prn"))
-                    if (!$ep.Expected.Length) { throw 'Empty reference job.' }
-                }
-                if ($ep.Data.Length -gt $ep.Expected.Length) { throw "Extra bytes on $($ep.Queue)." }
-                if ($ep.Data.Length -lt $ep.Expected.Length) { $complete = $false }
+                Assert-TestPort $ep
+                $null = Get-TestQueue $ep
             }
-            if ($complete) {
-                if ($null -eq $settled) { $settled = $clock.ElapsedMilliseconds }
-                # Drain delayed bytes before declaring the streams equal.
-                if ($clock.ElapsedMilliseconds - $settled -ge 750) {
-                    foreach ($ep in $endpoints) {
-                        # Signal that the receiver has no status reply. Keep
-                        # reading until the spooler closes its end too.
-                        if (!$ep.FinishedSending -and $ep.Clients.Contains($ep.Sender)) {
-                            $ep.Sender.Client.Shutdown([Net.Sockets.SocketShutdown]::Send)
-                            $ep.FinishedSending = $true
-                        }
+            $render = [OpenRP.Capture]::RenderPair($a.Queue, $modeA, $b.Queue, $modeB)
+        } else {
+            $start = [Diagnostics.ProcessStartInfo]::new()
+            $start.FileName = $program.FullName
+            $start.WorkingDirectory = $work.FullName
+            $start.UseShellExecute = $false
+            $start.Arguments = "proof -a $($endpoints[0].Queue) -b $($endpoints[1].Queue) -send -out tickets"
+            if ($NativeCaptures) {
+                # Both queues have nonzero feed settings. A also has a cutter.
+                # No finishing at all must be added to these application bytes.
+                $start.Arguments += ' -feed 0 -cut none'
+            }
+            $child = [Diagnostics.Process]::Start($start)
+        }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $buffer = [byte[]]::new(16384)
+        $settled = $null
+        $passed = $false
+        while ($clock.Elapsed.TotalSeconds -lt 45) {
+            foreach ($ep in $endpoints) { Receive-TestBytes $ep $buffer }
+            if (($child -and $child.HasExited) -or ($render -and $render.IsCompleted)) {
+                if ($render) { [void]$render.GetAwaiter().GetResult() }
+                if ($child -and $child.ExitCode -ne 0) { throw "Proof exited with code $($child.ExitCode)." }
+                $complete = $true
+                foreach ($ep in $endpoints) {
+                    if ($null -eq $ep.Expected) {
+                        $ep.Expected = [IO.File]::ReadAllBytes((Join-Path $output "$($ep.Lane).prn"))
+                        if (!$ep.Expected.Length) { throw 'Empty reference job.' }
                     }
-                    $busy = @($endpoints | Where-Object { (Get-TestQueue $_).JobCount -ne 0 })
-                    $open = @($endpoints | Where-Object { $_.Clients.Contains($_.Sender) })
-                    if (!$busy.Count -and !$open.Count) { $passed = $true; break }
+                    if ($ep.Data.Length -gt $ep.Expected.Length) { throw "Extra bytes on $($ep.Queue)." }
+                    if ($ep.Data.Length -lt $ep.Expected.Length) { $complete = $false }
+                }
+                if ($complete) {
+                    if ($null -eq $settled) { $settled = $clock.ElapsedMilliseconds }
+                    # Drain delayed bytes before declaring the streams equal.
+                    if ($clock.ElapsedMilliseconds - $settled -ge 750) {
+                        foreach ($ep in $endpoints) {
+                            # Signal that the receiver has no status reply. Keep
+                            # reading until the spooler closes its end too.
+                            if (!$ep.FinishedSending -and $ep.Clients.Contains($ep.Sender)) {
+                                $ep.Sender.Client.Shutdown([Net.Sockets.SocketShutdown]::Send)
+                                $ep.FinishedSending = $true
+                            }
+                        }
+                        $busy = @($endpoints | Where-Object { (Get-TestQueue $_).JobCount -ne 0 })
+                        $open = @($endpoints | Where-Object { $_.Clients.Contains($_.Sender) })
+                        if (!$busy.Count -and !$open.Count) { $passed = $true; break }
+                    }
                 }
             }
+            Start-Sleep -Milliseconds 30
         }
-        Start-Sleep -Milliseconds 30
-    }
-    if (!$passed) { throw "Timed out. Bytes received: A=$($endpoints[0].Data.Length), B=$($endpoints[1].Data.Length)." }
-    if ([Convert]::ToBase64String($endpoints[0].Expected) -ceq [Convert]::ToBase64String($endpoints[1].Expected)) {
-        throw 'The proof did not generate distinct lane payloads.'
-    }
-    foreach ($ep in $endpoints) {
-        Receive-TestBytes $ep $buffer
-        if ([Convert]::ToBase64String($ep.Expected) -cne [Convert]::ToBase64String($ep.Data.ToArray())) {
-            throw "Byte mismatch on $($ep.Queue)."
+        if (!$passed) { throw "Timed out. Bytes received: A=$($endpoints[0].Data.Length), B=$($endpoints[1].Data.Length)." }
+        if ([Convert]::ToBase64String($endpoints[0].Expected) -ceq [Convert]::ToBase64String($endpoints[1].Expected)) {
+            throw 'The proof did not generate distinct lane payloads.'
         }
-        Write-Host "$($ep.Lane) matched all $($ep.Data.Length) bytes on loopback port $($ep.Number)."
+        foreach ($ep in $endpoints) {
+            Receive-TestBytes $ep $buffer
+            if ([Convert]::ToBase64String($ep.Expected) -cne [Convert]::ToBase64String($ep.Data.ToArray())) {
+                throw "Byte mismatch on $($ep.Queue)."
+            }
+            Write-Host "$pass $($ep.Lane) matched all $($ep.Data.Length) bytes on loopback port $($ep.Number)."
+        }
+        if ($child) { $child.Dispose(); $child = $null }
     }
 } finally {
     if ($child) {

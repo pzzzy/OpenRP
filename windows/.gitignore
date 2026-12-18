@@ -1,4 +1,5 @@
 /queues.local.json
+/queues.native.local.json
 /inventory*.json
 /proof-*/
 /queues-*.tmp

@@ -5,6 +5,7 @@ on:
     branches: [main, codex/native-preferences]
     paths:
       - 'driver/**'
+      - 'windows/**'
       - 'escpos/**'
       - 'cmd/rongta/**'
       - 'scripts/package.py'
@@ -47,7 +48,7 @@ jobs:
         run: |
           $env:OPENRP_CAPTURE_DIR = "$PWD\captures"
           go test -count=1 -run TestWindowsCaptures -v ./driver
-      - name: Compare concurrent GDI jobs on two Standard TCP/IP ports to FILE captures
+      - name: Verify GDI, RAW ESC/POS and GDI again on the same two TCP queues
         run: .\tests\Test-SpoolerLoopback.ps1 -Run -NativeCaptures "$PWD\captures\gdi"
       - name: Package the unsigned preview with the setup guide
         run: python scripts/package.py --unsigned-driver unsigned
