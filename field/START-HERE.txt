@@ -1,0 +1,39 @@
+OpenRP Test   /   RP332   /   Windows x64   /   0.2 preview
+
+Use a dedicated test PC with local admin approval. See BUILD.txt for expiry.
+Compare the ZIP SHA-256 with the value supplied separately before extracting.
+The app and driver use a one-build self-signed certificate. Windows can warn
+or block them. If blocked, stop and report the message. Keep protections on.
+This needs Windows classic v3 printing, Windows PowerShell 5.1 and .NET 4.8.
+
+1. Quit PrinterTool and pause real print triggers. Confirm both printers use
+   ESC/POS. Check which Windows USB00x port belongs to one and the other
+   printer's actual IPv4 address for port 9100. Keep the old queues idle.
+
+2. Open OpenRP-Test.exe normally. Select the USB port for A and type the IP
+   for B. Leave unused boxes empty. Click Install test driver and approve
+   the prompts. Setup adds a FILE: preview queue and the selected printers.
+   It trusts this build's certificate in the machine Root and Trusted Publishers
+   stores only during driver setup. Check your Windows default printer.
+
+3. Try Preview Windows output first. Expect a 576 x 800 page with two bars,
+   a gray wedge and a black block. No paper. Use Preferences > Advanced to
+   change the preview paper length to 50 mm. Expect 576 x 400 on the next run.
+
+4. For 80 mm rolls try A at 80 x 50 and B at 80 x 100 with no cut. Click
+   Print Windows once on each. Check the letter and run ID, then swap lengths
+   and repeat. Print RAW on each for a short ESC/POS slip. RAW ignores driver
+   settings. A job number only proves submission. Check queues before retrying.
+   Test cutting separately only on a cutter-equipped printer. Keep hands clear.
+
+5. Save diagnostics ZIP before closing. Nothing is uploaded. Review OpenRP.json
+   and send it or the ZIP with the slip photos, which connection was A / B,
+   what actually came out, firmware versions and any error wording. Omit network
+   addresses and serial numbers. Each session starts a fresh log.
+
+6. Close print dialogs, wait for jobs to finish, then click Uninstall. You can
+   also use Windows Settings > Apps > OpenRP Test. It removes the test queues,
+   unused ports created by this kit, driver, staged package and remaining test
+   trust. It stops if resources changed or are in use. Retry after resolving
+   the issue. After cleanup you can save the session again, then delete the
+   extracted files. Keep the ZIP until removal succeeds.
