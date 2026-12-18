@@ -10,6 +10,11 @@ param(
 Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$system = [Environment]::SystemDirectory
+$env:PSModulePath = "$PSHOME\Modules"
+$env:Path = "$system;$([Environment]::GetFolderPath('Windows'));$PSHOME;$system\wbem"
+Set-Location -LiteralPath $system
+[Environment]::CurrentDirectory = $system
 $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'OpenRP Test'
 if ($PSScriptRoot -ne $root -or (Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
     throw 'Invalid kit directory.'
@@ -37,11 +42,12 @@ if ($Action -eq 'Apps') {
 function Register-Kit {
     if (Test-Path -LiteralPath $reg) { throw 'An OpenRP Test uninstall entry already exists.' }
     $null = New-Item -Path $reg
-    $values = @{
+    $script:registered = $true
+    $values = [ordered]@{
+        InstallLocation = $root
         DisplayName = 'OpenRP Test'
         Publisher = 'OpenRP Contributors'
         DisplayVersion = '0.2.0-preview'
-        InstallLocation = $root
         UninstallString = '"' + $ps + '" ' + $appsArgs
     }
     foreach ($key in $values.Keys) { Set-ItemProperty -LiteralPath $reg -Name $key -Value $values[$key] }
@@ -63,13 +69,22 @@ function Remove-KitFiles {
     }
     if (Test-Path -LiteralPath $reg) {
         if ((Get-ItemProperty -LiteralPath $reg).InstallLocation -ne $root) { throw 'Unexpected uninstall entry.' }
-        Remove-Item -LiteralPath $reg
     }
-    foreach ($item in ($paths + 'payload.txt')) { [IO.File]::Delete("$root\$item") }
+    # Detect locks before dismantling the uninstaller. Keep the Apps entry,
+    # manifest and controller through all the other file removals.
+    $ordered = @($paths | Where-Object { $_ -ne 'Control.ps1' }) + @('payload.txt','Control.ps1')
+    foreach ($item in $ordered) {
+        if ([IO.File]::Exists("$root\$item")) {
+            $test = [IO.File]::Open("$root\$item",'Open','Read','None')
+            $test.Dispose()
+        }
+    }
+    foreach ($item in $ordered) { [IO.File]::Delete("$root\$item") }
     foreach ($dir in 'driver\package','driver','signed','') {
         $path = [IO.Path]::Combine($root,$dir)
         if ([IO.Directory]::Exists($path) -and ![IO.Directory]::GetFileSystemEntries($path).Length) { [IO.Directory]::Delete($path) }
     }
+    if (Test-Path -LiteralPath $reg) { Remove-Item -LiteralPath $reg }
 }
 function Uninstall-Kit {
     $script:phase = 5
@@ -100,14 +115,33 @@ function Write-Failure($Record) {
 }
 $phase = 1
 $registered = $false
+# Protect installer state against other instances, including Installed apps.
+# Independent actions on A and B may run at the same time.
+$locks = @()
 try {
+    $slots = if ($Action -in 'Install','Remove','Apps','Snapshot') { 'A','B','Preview' } else { $Slot }
+    foreach ($scope in $slots) {
+        $lock = [Threading.Mutex]::new($false,"Global\OpenRP-Test-$scope")
+        try { $held = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
+        if (!$held) {
+            $lock.Dispose()
+            throw 'Another OpenRP action is running. Close printer dialogs and wait before retrying.'
+        }
+        $locks += $lock
+    }
+    if ($Action -in 'Remove','Apps' -and !(Test-Path "$root\driver.json") -and !(Test-Path "$root\queues.json") -and
+        !(Test-Path "$root\driver.json.new") -and !(Test-Path "$root\queues.json.new")) {
+        # No attempt at changing trust or printers, or a retry of file cleanup.
+        Remove-KitFiles
+        if ($Action -eq 'Apps') { $null = [Windows.Forms.MessageBox]::Show('OpenRP Test removed.', 'OpenRP Test') }
+        exit 0
+    }
     . "$root\Lifecycle.ps1"
     . "$root\Queues.ps1"
     . "$root\Probes.ps1"
     switch ($Action) {
         Install {
             Register-Kit
-            $registered = $true
             $phase = 2
             Install-KitDriver
             $phase = 3
@@ -163,4 +197,6 @@ try {
         $null = [Windows.Forms.MessageBox]::Show("Cleanup paused ($code). $($_.Exception.Message) Close printer settings, drain jobs and retry.", 'OpenRP Test')
     }
     exit $code
+} finally {
+    foreach ($lock in $locks) { $lock.ReleaseMutex(); $lock.Dispose() }
 }

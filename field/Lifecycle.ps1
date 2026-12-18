@@ -161,7 +161,8 @@ function Remove-KitDriver {
     Clear-KitTrust
     # The spooler can retain a handle briefly after queue deletion. Never
     # restart it or force another device off a package still in use.
-    for ($attempt = 0; $attempt -le 8; $attempt++) {
+    $reason = 'checking registration'
+    for ($attempt = 0; $attempt -le 16; $attempt++) {
         if ($attempt) { Start-Sleep -Milliseconds 750 }
         if (Get-Printer -ErrorAction Stop | Where-Object { $_.DriverName -eq $kitModel }) {
             throw 'Another queue still uses OpenRP. Remove or reassign it before retrying Uninstall.'
@@ -172,20 +173,24 @@ function Remove-KitDriver {
             Remove-Item -LiteralPath $kitDriverState -ErrorAction Stop
             return
         }
-        if ($attempt -eq 8) { break }
+        if ($attempt -eq 16) { break }
         if ($registered.Count) {
             if ($registered.Count -ne 1 -or !$pkg -or $registered[0].InfPath -ne $pkg.OriginalFileName) {
                 throw 'The registered driver does not match the staged package. No driver removed.'
             }
             Assert-KitRegistration $registered[0]
             try {
-                Remove-PrinterDriver -Name $kitModel -PrinterEnvironment 'Windows x64' -Confirm:$false -ErrorAction Stop
-            } catch { continue }
+                Remove-PrinterDriver -Name $kitModel -RemoveFromDriverStore -Confirm:$false -ErrorAction Stop
+                $reason = 'waiting for the print provider'
+            } catch {
+                $reason = "Remove-PrinterDriver $($_.Exception.Message)"
+            }
         } else {
-            $null = & "$([Environment]::SystemDirectory)\pnputil.exe" /delete-driver $pkg.Driver
+            $out = & "$([Environment]::SystemDirectory)\pnputil.exe" /delete-driver $pkg.Driver
+            $reason = "PnPUtil $LASTEXITCODE. $out"
             # Re-enumerate even on success to verify cleanup before forgetting
             # ownership. A retry must match both the OEM number and all bytes.
         }
     }
-    throw 'Windows still holds the driver. Close print dialogs and applications, then retry Uninstall.'
+    throw "Windows still holds the driver. Close print dialogs and applications, then retry Uninstall. $reason"
 }

@@ -10,7 +10,7 @@ sealed class Dashboard : Form
     readonly ComboBox a, b;
     readonly Label status, headline;
     readonly Button install, remove, export;
-    readonly List<Button> tests = new List<Button>();
+    readonly Dictionary<Button,string> tests = new Dictionary<Button,string>();
     readonly ListBox history;
     bool busy;
 
@@ -37,7 +37,7 @@ sealed class Dashboard : Form
     ComboBox Destination(string slot, int x)
     {
         Caption(slot, x, 142, 28, 30, 11, true);
-        var c = new ComboBox { Top = 141, Left = x+27, Width = 176, MaxLength = 15 };
+        var c = new ComboBox { Top = 141, Left = x+27, Width = 176, MaxLength = 64 };
         Controls.Add(c);
         return c;
     }
@@ -52,7 +52,10 @@ sealed class Dashboard : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.White;
-        Icon = SystemIcons.Application;
+        AutoScroll = true;
+        AutoScrollMinSize = ClientSize;
+        var area = Screen.FromControl(this).WorkingArea;
+        Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
         headline = Caption("OpenRP    /    RP332", 24,16,450,40,19,true);
         Caption("x64    /    " + Kit.Build, 494,29,200,24,9,false).TextAlign = ContentAlignment.TopRight;
         Caption("1    Connect printers",24,66,500,27,12,true);
@@ -67,15 +70,15 @@ sealed class Dashboard : Form
         Caption("Use Advanced in Preferences. Windows jobs use those settings. RAW sends a fixed receipt.",24,222,662,31,10,false);
         foreach (string item in new [] { "Preview","A","B" }) {
             string slot = item;
-            int y = 253 + tests.Count / 3 * 44;
+            int y = slot == "Preview" ? 253 : (slot == "A" ? 297 : 341);
             Caption(slot == "Preview" ? "Paperless" : "OpenRP Test " + slot,24,y+6,154,25,10,true);
-            tests.Add(ButtonAt("Preferences",176,y,148,() => Run("Preferences",slot)));
+            tests.Add(ButtonAt("Preferences",176,y,148,() => Run("Preferences",slot)),slot);
             if (slot == "Preview") {
                 var preview = ButtonAt("Preview Windows output   /   no paper",334,y,350,() => Run("Preview",slot));
-                tests.Add(preview); tests.Add(preview);
+                tests.Add(preview,slot);
             } else {
-                tests.Add(ButtonAt("Print Windows",334,y,170,() => Run("GDI",slot)));
-                tests.Add(ButtonAt("Print RAW",514,y,170,() => Run("RAW",slot)));
+                tests.Add(ButtonAt("Print Windows",334,y,170,() => Run("GDI",slot)),slot);
+                tests.Add(ButtonAt("Print RAW",514,y,170,() => Run("RAW",slot)),slot);
             }
         }
         Caption("3    Save this session",24,398,280,26,12,true);
@@ -111,9 +114,22 @@ sealed class Dashboard : Form
         a.Enabled = b.Enabled = install.Enabled = !busy && !installed;
         remove.Enabled = !busy && installed;
         export.Enabled = !busy;
-        foreach (var c in tests) c.Enabled = !busy && installed;
+        var slots = new Dictionary<string,string>();
+        if (installed && !busy) {
+            try {
+                // Display destinations locally. They never enter the event log.
+                var raw = File.ReadAllText(Path.Combine(Kit.Root,"queues.json"));
+                foreach (var q in Kit.Json.Deserialize<Dictionary<string,object>[]>(raw)) {
+                    string ip = (string)q["Address"];
+                    slots.Add((string)q["Slot"], String.IsNullOrEmpty(ip) ? (string)q["Port"] : ip);
+                }
+            } catch { slots.Clear(); }
+            a.Text = slots.ContainsKey("A") ? slots["A"] : "";
+            b.Text = slots.ContainsKey("B") ? slots["B"] : "";
+        }
+        foreach (var pair in tests) pair.Key.Enabled = !busy && slots.ContainsKey(pair.Value);
         status.Text = busy ? "Working... please keep this window open" :
-            (installed ? "Kit present   /   test configured slots only" : "Ready for setup");
+            (installed ? (slots.Count > 0 ? "Ready   /   " + (slots.Count - 1) + " physical queues" : "Setup incomplete. Retry Uninstall.") : "Ready for setup");
         UseWaitCursor = busy;
     }
 
@@ -156,7 +172,7 @@ sealed class Dashboard : Form
                     if (File.Exists(filename)) throw new IOException("Choose a new ZIP file.");
                 }
             }
-            if ((action == "GDI" || action == "RAW") && !Kit.Confirm("Send one test receipt to OpenRP Test " + slot + "?\n\n" +
+            if ((action == "GDI" || action == "RAW") && !Kit.Confirm("Send one test receipt to OpenRP Test " + slot + " (" + (slot == "A" ? a.Text : b.Text) + ")?\n\n" +
                 (action == "GDI" ? "Uses current Windows preferences, including the cutter if enabled." : "RAW feeds 80 units and sends no cut command.") +
                 "\nCheck the destination and keep hands clear.")) return;
             busy = true;
