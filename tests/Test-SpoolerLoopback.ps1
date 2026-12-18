@@ -50,7 +50,7 @@ if ($program.PSIsContainer -or $program.Extension -ne '.exe') { throw 'Expected 
 $tag = 'RongtaProof-' + [guid]::NewGuid().ToString('N').Substring(0,16)
 Write-Host "Temporary resources use prefix $tag"
 
-function Assert-TestPort($Endpoint) {
+function Assert-TestPort($Endpoint, [switch]$PassThru) {
     $port = Get-PrinterPort -Name $Endpoint.Port
     $tcp = @(Get-CimInstance -ClassName Win32_TCPIPPrinterPort -Filter "Name='$($Endpoint.Port)'" -OperationTimeoutSec 5)
     if ($tcp.Count -ne 1 -or $tcp[0].HostAddress -ne '127.0.0.1' -or
@@ -58,6 +58,7 @@ function Assert-TestPort($Endpoint) {
         $port.PortMonitor -notin 'TCPMON.DLL', 'Standard TCP/IP Port') {
         throw "Unexpected binding for $($Endpoint.Port)."
     }
+    if ($PassThru) { return $tcp[0] }
 }
 
 function Get-TestQueue($Endpoint) {
@@ -242,14 +243,30 @@ try {
         try {
             $wait = [Diagnostics.Stopwatch]::StartNew()
             while ($true) {
-                Assert-TestPort $ep
-                try {
-                    Remove-PrinterPort -Name $ep.Port -Confirm:$false -ErrorAction Stop
-                    break
-                } catch {
-                    if ($wait.Elapsed.TotalSeconds -ge 60) { throw }
-                    Start-Sleep -Milliseconds 750
+                $tcp = Assert-TestPort $ep -PassThru
+                $owners = @(Get-Printer -ErrorAction Stop | Where-Object {
+                    ($_.PortName -split '\s*,\s*') -contains $ep.Port
+                })
+                if ($owners | Where-Object { $_.Name -ne $ep.Queue -or $_.Comment -ne $tag }) {
+                    throw "Unexpected queue now owns $($ep.Port)."
                 }
+                if ($owners.Count -eq 0) {
+                    try {
+                        # Delete the exact TCP/IP instance we just verified.
+                        # Remove-PrinterPort by name can give 0x80070709 on
+                        # Server 2025 even when the queue is already gone.
+                        Remove-CimInstance -InputObject $tcp -OperationTimeoutSec 5 -Confirm:$false -ErrorAction Stop
+                        break
+                    } catch {
+                        if ($wait.Elapsed.TotalSeconds -ge 8) {
+                            Assert-TestPort $ep
+                            Remove-PrinterPort -Name $ep.Port -Confirm:$false -ErrorAction Stop
+                            break
+                        }
+                    }
+                }
+                if ($wait.Elapsed.TotalSeconds -ge 30) { throw "Queue $($ep.Queue) still pending deletion." }
+                Start-Sleep -Milliseconds 750
             }
             if ((Get-Printer -ErrorAction Stop | Where-Object { $_.Name -eq $ep.Queue }) -or
                 (Get-PrinterPort -ErrorAction Stop | Where-Object { $_.Name -eq $ep.Port })) {
