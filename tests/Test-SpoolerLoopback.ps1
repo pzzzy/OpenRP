@@ -61,9 +61,9 @@ function Assert-TestPort($Endpoint, [switch]$PassThru) {
     if ($PassThru) { return $tcp[0] }
 }
 
-function Get-TestQueue($Endpoint) {
+function Get-TestQueue($Endpoint, $ExpectedPort = $Endpoint.Port) {
     $q = Get-Printer -Full -Name $Endpoint.Queue
-    if ($q.Comment -ne $tag -or $q.PortName -ne $Endpoint.Port -or $q.DriverName -ne $driver) {
+    if ($q.Comment -ne $tag -or $q.PortName -ne $ExpectedPort -or $q.DriverName -ne $driver) {
         throw "Ownership or binding changed for $($Endpoint.Queue)."
     }
     $q
@@ -175,7 +175,7 @@ try {
     while ($clock.Elapsed.TotalSeconds -lt 45) {
         foreach ($ep in $endpoints) { Receive-TestBytes $ep $buffer }
         if (($child -and $child.HasExited) -or ($render -and $render.IsCompleted)) {
-            if ($render) { $render.GetAwaiter().GetResult() }
+            if ($render) { [void]$render.GetAwaiter().GetResult() }
             if ($child -and $child.ExitCode -ne 0) { throw "Proof exited with code $($child.ExitCode)." }
             $complete = $true
             foreach ($ep in $endpoints) {
@@ -224,55 +224,69 @@ try {
         } catch { $cleanupErrors += $_.Exception.Message }
         $child.Dispose()
     }
+    # Detach each idle test printer before removing its TCP port. Removing
+    # the queue first can leave a pending deletion inside the port monitor.
+    # Never change other queues or remove a port with an owner.
+    $restarted = $false
     foreach ($ep in $endpoints) {
         foreach ($client in $ep.Clients) { $client.Close() }
         $ep.Listener.Stop()
+        $ep.Data.Dispose()
+        $expectedPort = $ep.Port
         try {
             if ($ep.QueueCreated) {
-                $null = Get-TestQueue $ep
-                Remove-Printer -Name $ep.Queue -Confirm:$false -ErrorAction Stop
-                $ep.QueueCreated = $false
-            }
-        } catch { $cleanupErrors += "Line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)" }
-        $ep.Data.Dispose()
-    }
-    # A queue can remain pending deletion after Remove-Printer returns.
-    # Request both removals first, then wait for each port to be released.
-    foreach ($ep in $endpoints) {
-        if (!$ep.PortCreated -or $ep.QueueCreated) { continue }
-        try {
-            $wait = [Diagnostics.Stopwatch]::StartNew()
-            while ($true) {
-                $tcp = Assert-TestPort $ep -PassThru
-                $owners = @(Get-Printer -ErrorAction Stop | Where-Object {
-                    ($_.PortName -split '\s*,\s*') -contains $ep.Port
-                })
-                if ($owners | Where-Object { $_.Name -ne $ep.Queue -or $_.Comment -ne $tag }) {
-                    throw "Unexpected queue now owns $($ep.Port)."
+                $q = Get-TestQueue $ep
+                if ($q.JobCount -eq 0) {
+                    Set-Printer -Name $ep.Queue -PortName 'FILE:' -ErrorAction Stop
+                    $expectedPort = 'FILE:'
+                    $null = Get-TestQueue $ep $expectedPort
+                } else {
+                    # A failed test can still have an outstanding job.
+                    Remove-Printer -Name $ep.Queue -Confirm:$false -ErrorAction Stop
+                    $ep.QueueCreated = $false
                 }
-                if ($owners.Count -eq 0) {
+            }
+            if ($ep.PortCreated) {
+                $wait = [Diagnostics.Stopwatch]::StartNew()
+                while ($true) {
+                    $tcp = Assert-TestPort $ep -PassThru
+                    $owners = @(Get-Printer -ErrorAction Stop | Where-Object {
+                        ($_.PortName -split '\s*,\s*') -contains $ep.Port
+                    })
+                    if ($owners.Count) { throw "Port $($ep.Port) is still assigned. Leaving it alone." }
                     try {
-                        # Delete the exact TCP/IP instance we just verified.
-                        # Remove-PrinterPort by name can give 0x80070709 on
-                        # Server 2025 even when the queue is already gone.
-                        Remove-CimInstance -InputObject $tcp -OperationTimeoutSec 5 -Confirm:$false -ErrorAction Stop
+                        if ($wait.Elapsed.TotalSeconds -lt 3) {
+                            Remove-PrinterPort -Name $ep.Port -Confirm:$false -ErrorAction Stop
+                        } else {
+                            Remove-CimInstance -InputObject $tcp -OperationTimeoutSec 5 -Confirm:$false -ErrorAction Stop
+                        }
                         break
                     } catch {
-                        if ($wait.Elapsed.TotalSeconds -ge 8) {
-                            Assert-TestPort $ep
-                            Remove-PrinterPort -Name $ep.Port -Confirm:$false -ErrorAction Stop
-                            break
+                        if ($wait.Elapsed.TotalSeconds -ge 20) { throw }
+                        # Only refresh a dedicated GitHub VM's idle spooler,
+                        # never the print service on a local test machine.
+                        if (!$restarted -and $wait.Elapsed.TotalSeconds -gt 5 -and
+                            $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and
+                            !(Get-Printer | Where-Object { $_.JobCount -ne 0 })) {
+                            Write-Host "Refreshing idle hosted spooler after $($_.Exception.Message)"
+                            Restart-Service -Name Spooler -ErrorAction Stop
+                            $restarted = $true
                         }
+                        Start-Sleep -Milliseconds 750
                     }
                 }
-                if ($wait.Elapsed.TotalSeconds -ge 30) { throw "Queue $($ep.Queue) still pending deletion." }
-                Start-Sleep -Milliseconds 750
+            }
+        } catch { $cleanupErrors += "Line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)" }
+        try {
+            if ($ep.QueueCreated) {
+                $null = Get-TestQueue $ep $expectedPort
+                Remove-Printer -Name $ep.Queue -Confirm:$false -ErrorAction Stop
             }
             if ((Get-Printer -ErrorAction Stop | Where-Object { $_.Name -eq $ep.Queue }) -or
                 (Get-PrinterPort -ErrorAction Stop | Where-Object { $_.Name -eq $ep.Port })) {
                 throw "Temporary queue or port still present for $($ep.Lane)."
             }
-            Write-Host "Verified cleanup for $($ep.Lane) after $($wait.ElapsedMilliseconds) ms."
+            Write-Host "Verified cleanup for $($ep.Lane)."
         } catch { $cleanupErrors += "Line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)" }
     }
     try {
