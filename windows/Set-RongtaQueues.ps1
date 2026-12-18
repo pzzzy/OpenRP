@@ -28,6 +28,7 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $generic = $DriverName -eq 'Generic / Text Only'
+$useWinPrint = $generic -or $DriverName -eq 'OpenRP Receipt 203'
 
 function Get-RongtaState {
     # Project only the fields we use. In particular do not export SNMP communities,
@@ -168,7 +169,7 @@ function Get-RongtaPlan($Targets, $State) {
             $q = $same[0]
             if ($same.Count -ne 1 -or !$found.Count -or !$present -or $q.PortName -ne $port -or
                 $q.DriverName -ne $DriverName -or
-                ($generic -and ($q.PrintProcessor -ne 'winprint' -or $q.Datatype -ne 'RAW'))) {
+                ($useWinPrint -and ($q.PrintProcessor -ne 'winprint' -or $q.Datatype -ne 'RAW'))) {
                 throw "Queue '$name' already exists with a different binding, driver, or RAW configuration. Choose a new name."
             }
         }
@@ -225,7 +226,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Inventory') {
 $targets = @(Read-RongtaConfig $Config)
 $plan = @(Get-RongtaPlan $targets (Get-RongtaState))
 $plan
-if (!$generic) { Write-Warning 'An installed rendering driver may still load vendor components. Check Printing Preferences separately on each queue.' }
+if (!$useWinPrint) { Write-Warning 'An installed rendering driver may still load vendor components. Check Printing Preferences separately on each queue.' }
 foreach ($row in $plan) {
     if ($row.Alongside) { Write-Warning "Keep '$($row.Alongside)' idle while using '$($row.Queue)' on '$($row.Port)'." }
 }
@@ -270,7 +271,7 @@ try {
         if ($row.PortAction -ne 'Keep') { throw "Missing port '$($row.Port)' after provisioning." }
         if ($row.QueueAction -eq 'Create') {
             $settings = @{ Name = $row.Queue; PortName = $row.Port; DriverName = $DriverName }
-            if ($generic) { $settings.PrintProcessor = 'winprint'; $settings.Datatype = 'RAW' }
+            if ($useWinPrint) { $settings.PrintProcessor = 'winprint'; $settings.Datatype = 'RAW' }
             Add-Printer @settings -ErrorAction Stop
             Write-Host "Created queue '$($row.Queue)'."
             $current = @(Read-CurrentPlan)

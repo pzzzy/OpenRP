@@ -2,7 +2,7 @@
 
 Use this path when the application already generates ESC/POS, as Printer Bot does in **Thermal printer (ESC/POS)** mode. Give each printer a distinct Windows queue and a distinct standard port. The default plan uses **Generic / Text Only** with WinPrint and RAW. It skips the Rongta installer, rendering driver and custom port monitor.
 
-**Printing Preferences.** For [RAW jobs](https://learn.microsoft.com/en-us/windows/win32/printdocs/writeprinter), the application must supply the print commands, including width, feed and cut. Generic / Text Only won't render a graphical Windows receipt. To try a Windows rendering driver, supply `-DriverName 'Exact installed driver name'` in both plan and apply. This uses its default processor and datatype. Check each queue's Printing Preferences and use the application's Windows driver mode. Vendor components may still affect those jobs.
+**Printing Preferences.** For [RAW jobs](https://learn.microsoft.com/en-us/windows/win32/printdocs/writeprinter), the application must supply the print commands, including width, feed and cut. Generic / Text Only won't render a graphical Windows receipt. To try a Windows rendering driver, supply `-DriverName 'Exact installed driver name'` in both plan and apply. OpenRP Receipt 203 uses WinPrint and RAW to support both job types. Other rendering drivers keep their own defaults. Check each queue's Printing Preferences and use the application's Windows driver mode. Vendor components may still affect those jobs.
 
 ## Guided setup for two printers
 
@@ -14,6 +14,20 @@ Open Windows PowerShell in the extracted kit or repository root and run `.\windo
 4. With both queues ready, type **PREVIEW** to save A and B as PNG and PRN files. On a separate run, **PRINT** submits one 576-dot ESC/POS receipt to each queue and saves that run's files. Check the printed letters and matching run ID. Both options use fresh folders under `windows\proof-*`. Enter alone skips the proof.
 
 The helper uses `rongta.exe` in the kit root or `dist\rongta.exe` in a source build. For narrower printers, skip its print step and use the CLI with `-dots 384`.
+
+## One OpenRP queue per printer for both job types
+
+With a signed [OpenRP Receipt 203](../driver/README.md) driver already installed, use the preview helper in Windows PowerShell.
+
+```powershell
+.\windows\Start-RongtaTest.ps1 -Native
+```
+
+This selects the installed OpenRP driver, suggests **OpenRP A** and **OpenRP B**, and keeps its own plan in `windows\queues.native.local.json`. Use the displayed apply command and rerun with `-Native` each time. The default helper and the v0.1.0 kit use Generic / Text Only. Existing queues are never repointed.
+
+- In a graphical application, choose the named Windows queue. The driver converts the page to ESC/POS and applies the selected Printing preferences.
+- In Printer Bot's thermal mode, select the same queue by name. Use the correct width for that device. The application sends its own ESC/POS as a **RAW** job. Neither the form nor extra feed nor cutter setting from the driver changes it. The helper's A/B proof uses this path too.
+- A Windows spooler queue is involved in both cases. A program writing straight to TCP 9100 or a USB interface skips the queue and its settings. Avoid concurrent direct writes to a device that is receiving queued jobs.
 
 ## Manual setup and device identification
 

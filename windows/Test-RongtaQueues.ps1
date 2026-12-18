@@ -8,6 +8,7 @@ $example = Join-Path $PSScriptRoot 'queues.example.json'
 $configPath = [IO.Path]::GetTempFileName()
 $sample = (Get-Content $example -Raw).Replace('192.0.2.42', '192.168.1.42')
 $checks = 0
+$nativeDriver = 'OpenRP Receipt 203'
 
 function Reset-PrintFixture {
     $script:fixture = @{
@@ -75,10 +76,14 @@ function Test-RongtaWizard {
     $folder = Join-Path $kit 'windows'
     $helper = Join-Path $folder 'Start-RongtaTest.ps1'
     $saved = Join-Path $folder 'queues.local.json'
+    $nativeSaved = Join-Path $folder 'queues.native.local.json'
     $exe = Join-Path $kit 'rongta.exe'
     function Out-Host { process { } }
     function Read-Host($Prompt) {
         if (!$answers.Count) { throw "Unexpected question $Prompt" }
+        if ($fixture.Simulate -eq 'driver disappears' -and $Prompt -like 'Type PREVIEW*') {
+            $fixture.Drivers = @($fixture.Drivers | Where-Object { $_.Name -ne $nativeDriver })
+        }
         $answers.Dequeue()
     }
     function Invoke-FakeRongta {
@@ -86,10 +91,12 @@ function Test-RongtaWizard {
         Set-Variable LASTEXITCODE -Value 0 -Scope 1
     }
     function Invoke-PairMenu {
+        param([switch] $Native)
         $answers = [Collections.Queue]::new()
         foreach ($reply in $args) { $answers.Enqueue($reply) }
         $fixture.Proof = @()
-        & $helper 6>$null
+        $messages = @(& $helper -Native:$Native 6>&1)
+        $fixture.Menu = $messages -join [Environment]::NewLine
         Assert-Rongta ($answers.Count -eq 0) 'all menu answers consumed'
     }
     $null = New-Item -ItemType Directory -Path $folder
@@ -111,6 +118,7 @@ function Test-RongtaWizard {
         Invoke-PairMenu ''
         Invoke-PairMenu 'USE'
         Assert-Rongta ($fixture.Writes.Count -eq 0 -and !$fixture.Proof.Count) 'menu never provisions or prints on setup'
+        Assert-Rongta ($fixture.Menu.Contains('.\windows\Set-RongtaQueues.ps1 -Config .\windows\queues.local.json -Apply')) 'standard apply command unchanged'
         $null = & $tool -Config $saved -Apply
         Invoke-PairMenu 'USE' 'yes'
         Assert-Rongta (!$fixture.Proof.Count) 'no implicit print'
@@ -124,6 +132,31 @@ function Test-RongtaWizard {
         Invoke-PairMenu '2' 'Other' 'ALONGSIDE' '1' 'Rongta A' 'SAVE'
         $other = Get-Content -LiteralPath $saved -Raw | ConvertFrom-Json
         Assert-Rongta ($other.queues[0].ip -eq '192.168.1.42' -and $other.queues[0].alongside -eq 'Rongta B') 'explicit sharing of existing LAN port'
+
+        # Model an upgrade while both old queues and the previous plan still exist.
+        $standard = Get-Content -LiteralPath $saved -Raw
+        $before = ConvertTo-Json -InputObject $fixture.Queues
+        Assert-RongtaReject 'Install .*OpenRP.* first' { Invoke-PairMenu -Native }
+        Assert-Rongta (!(Test-Path -LiteralPath $nativeSaved)) 'missing native driver blocks setup'
+        Add-PrinterDriver $nativeDriver
+        $count = $fixture.Writes.Count
+        Invoke-PairMenu -Native '1' '' 'ALONGSIDE' '2' '' 'ALONGSIDE' 'SAVE'
+        Assert-Rongta ($fixture.Menu.Contains(".\windows\Set-RongtaQueues.ps1 -Config .\windows\queues.native.local.json -DriverName 'OpenRP Receipt 203' -Apply")) 'native apply command'
+        Assert-Rongta ($fixture.Menu.Contains('.\windows\Start-RongtaTest.ps1 -Native')) 'native resume command'
+        $pair = Get-Content -LiteralPath $nativeSaved -Raw | ConvertFrom-Json
+        Assert-Rongta (($pair.queues.name -join ',') -eq 'OpenRP A,OpenRP B' -and ($pair.queues.alongside -join ',') -eq 'Rongta A,Rongta B') 'native names and sharing consent'
+        Assert-Rongta ((Get-Content -LiteralPath $saved -Raw) -ceq $standard) 'native wizard leaves standard plan alone'
+        Invoke-PairMenu -Native 'USE'
+        Assert-Rongta ($fixture.Writes.Count -eq $count -and !$fixture.Proof.Count) 'native menu only plans'
+        $null = & $tool -Config $nativeSaved -DriverName $nativeDriver -Apply
+        Assert-Rongta ((ConvertTo-Json -InputObject $fixture.Queues[0..1]) -ceq $before) 'native apply leaves existing queues alone'
+        Invoke-PairMenu -Native 'USE' 'PREVIEW'
+        Assert-Rongta ($fixture.Proof.Count -eq 7 -and ($fixture.Proof[0..5] -join '|') -eq 'proof|-a|OpenRP A|-b|OpenRP B|-out') 'native preview without send'
+        Invoke-PairMenu -Native 'USE' 'PRINT'
+        Assert-Rongta ($fixture.Menu.Contains('PRINT sends a RAW') -and $fixture.Proof[-1] -eq '-send') 'explicit native RAW proof'
+        $fixture.Simulate = 'driver disappears'
+        Assert-RongtaReject 'Install .*OpenRP.* first' { Invoke-PairMenu -Native 'USE' 'PRINT' }
+        Assert-Rongta (!$fixture.Proof.Count) 'preflight loss of native driver blocks send'
     } finally {
         Remove-Item -LiteralPath $kit -Recurse -Force
     }
@@ -239,6 +272,23 @@ try {
     $fixture.Simulate = ''
     $null = Invoke-RongtaApply
     Assert-Rongta ($fixture.Queues.Count -eq 2 -and $fixture.Writes.Count -eq 5) 'retry a partial application'
+    Reset-PrintFixture
+    Assert-RongtaReject 'Install .*OpenRP.* first' { & $tool -Config $configPath -DriverName $nativeDriver }
+    Assert-RongtaReject 'Install .*OpenRP.* first' { & $tool -Config $configPath -DriverName $nativeDriver -Apply }
+    Add-PrinterDriver $nativeDriver
+    $plan = @(& $tool -Config $configPath -DriverName $nativeDriver)
+    Assert-Rongta ($plan.Count -eq 2 -and !($plan | Where-Object { $_.Driver -ne $nativeDriver -or $_.DriverAction -ne 'Keep' })) 'plan native queues with installed driver'
+    $null = & $tool -Config $configPath -DriverName $nativeDriver -Apply
+    Assert-Rongta ($fixture.Queues.Count -eq 2 -and !($fixture.Queues | Where-Object {
+        $_.DriverName -ne $nativeDriver -or $_.PrintProcessor -ne 'winprint' -or $_.Datatype -ne 'RAW'
+    })) 'native queue processor and datatype'
+    $null = & $tool -Config $configPath -DriverName $nativeDriver -Apply
+    Assert-Rongta ($fixture.Writes.Count -eq 4) 'native apply idempotent'
+    $fixture.Queues[0].Datatype = 'TEXT'
+    Assert-RongtaReject 'already exists' { & $tool -Config $configPath -DriverName $nativeDriver -Apply }
+    $fixture.Queues[0].Datatype = 'RAW'
+    $fixture.Queues[1].PrintProcessor = 'Vendor'
+    Assert-RongtaReject 'already exists' { & $tool -Config $configPath -DriverName $nativeDriver -Apply }
     Test-RongtaWizard
     Write-Host "Passed $checks queue checks using mocked Windows cmdlets."
 } finally {

@@ -7,7 +7,8 @@
 [CmdletBinding()]
 param(
     [string] $GpdCheck = 'gpdcheck.exe',
-    [string] $InfVerif = 'infverif.exe'
+    [string] $InfVerif = 'infverif.exe',
+    [string] $SourceDirectory = (Join-Path $PSScriptRoot 'package')
 )
 
 Set-StrictMode -Version 3.0
@@ -18,7 +19,7 @@ $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('openrp-' + [guid]::NewG
 $null = New-Item -Path $scratch -ItemType Directory -ErrorAction Stop
 try {
     foreach ($file in 'OpenRP.gpd', 'OpenRP.inf') {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "package/$file") -Destination $scratch
+        Copy-Item -LiteralPath (Join-Path $SourceDirectory $file) -Destination $scratch
     }
     Push-Location -LiteralPath $scratch
     try {

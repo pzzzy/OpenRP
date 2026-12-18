@@ -1,13 +1,25 @@
 #requires -Version 5.1
 # Interactive front end for the planner. All Windows changes stay in Set-RongtaQueues.ps1.
 [CmdletBinding()]
-param()
+param([switch] $Native)
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $planner = Join-Path $PSScriptRoot 'Set-RongtaQueues.ps1'
-$config = Join-Path $PSScriptRoot 'queues.local.json'
+$configName = 'queues.local.json'
+$queuePrefix = 'Rongta'
+$planOptions = @{}
+$driverArg = ''
+$wizardArg = ''
+if ($Native) {
+    $configName = 'queues.native.local.json'
+    $queuePrefix = 'OpenRP'
+    $planOptions.DriverName = 'OpenRP Receipt 203'
+    $driverArg = " -DriverName '$($planOptions.DriverName)'"
+    $wizardArg = ' -Native'
+}
+$config = Join-Path $PSScriptRoot $configName
 
 function Read-RongtaPairMember($Letter) {
     $choice = Read-Host "Printer $Letter - enter a port number, N for a new LAN address, or Enter to quit"
@@ -29,8 +41,8 @@ function Read-RongtaPairMember($Letter) {
         $portName = $selected.Name
         if ($selected.IP) { $entry.ip = $selected.IP } else { $entry.usb = $portName }
     }
-    $entry.name = Read-Host "Windows queue name for $Letter (Enter for Rongta $Letter)"
-    if (!$entry.name) { $entry.name = "Rongta $Letter" }
+    $entry.name = Read-Host "Windows queue name for $Letter (Enter for $queuePrefix $Letter)"
+    if (!$entry.name) { $entry.name = "$queuePrefix $Letter" }
     $owners = @($state.Queues | Where-Object { $_.PortName -eq $portName -and $_.Name -ne $entry.name })
     if ($portName -and $owners.Count -eq 1) {
         Write-Host "The existing queue '$($owners[0].Name)' uses $portName. Confirm it belongs to this printer and keep it idle."
@@ -41,7 +53,7 @@ function Read-RongtaPairMember($Letter) {
 }
 
 function Show-RongtaPair($Plan) {
-    if ($Plan.Count -ne 2) { throw 'This test needs exactly two queues. Check queues.local.json.' }
+    if ($Plan.Count -ne 2) { throw "This test needs exactly two queues. Check $configName." }
     foreach ($row in $Plan) {
         if ($row.Queue.Contains('"')) { throw 'Choose queue names without double quotes for the command line.' }
     }
@@ -51,13 +63,19 @@ function Show-RongtaPair($Plan) {
 Write-Host 'Checking Windows printer ports. No jobs will be sent during setup.'
 $report = & $planner -Inventory | ConvertFrom-Json
 $state = $report.Printing
+if ($Native) {
+    if (!($state.Drivers | Where-Object { $_.Name -eq $planOptions.DriverName })) {
+        throw "Install '$($planOptions.DriverName)' first. The wizard cannot install the native driver."
+    }
+    Write-Host 'Windows Printing Preferences apply to graphical jobs. PRINT sends a RAW routing test and bypasses those preferences.'
+}
 if ($report.RongtaUsbMonitorQueues.Count) {
     Write-Host "Rongta monitor queues found [$($report.RongtaUsbMonitorQueues -join ', ')]. Use separate standard ports for this test."
 }
 if (Test-Path -LiteralPath $config) {
     Write-Host "Existing configuration found at $config"
     if ((Read-Host 'Type USE to inspect this saved pair, or Enter to stop') -cne 'USE') { return }
-    $plan = @(& $planner -Config $config)
+    $plan = @(& $planner -Config $config @planOptions)
     Show-RongtaPair $plan
 } else {
     Write-Host 'Identify both physical printers before continuing. Listed ports can be stale.'
@@ -93,9 +111,9 @@ if (Test-Path -LiteralPath $config) {
             $bytes = [Text.Encoding]::UTF8.GetBytes($json)
             $stream.Write($bytes, 0, $bytes.Length)
         } finally { $stream.Dispose() }
-        $plan = @(& $planner -Config $temporary)
+        $plan = @(& $planner -Config $temporary @planOptions)
         Show-RongtaPair $plan
-        if ((Read-Host 'Type SAVE to create queues.local.json, or Enter to discard') -cne 'SAVE') { return }
+        if ((Read-Host "Type SAVE to create $configName, or Enter to discard") -cne 'SAVE') { return }
         [IO.File]::Move($temporary, $config)
         Write-Host "Saved $config"
     } finally {
@@ -105,8 +123,8 @@ if (Test-Path -LiteralPath $config) {
 
 if ($plan | Where-Object { $_.QueueAction -ne 'Keep' }) {
     Write-Host "To create these queues, open administrator Windows PowerShell in $root and run"
-    Write-Host '.\windows\Set-RongtaQueues.ps1 -Config .\windows\queues.local.json -Apply'
-    Write-Host 'Then rerun .\windows\Start-RongtaTest.ps1 in normal PowerShell and type USE.'
+    Write-Host ".\windows\Set-RongtaQueues.ps1 -Config .\windows\$configName$driverArg -Apply"
+    Write-Host "Then rerun .\windows\Start-RongtaTest.ps1$wizardArg in normal PowerShell and type USE."
     return
 }
 
@@ -119,7 +137,7 @@ if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
 Write-Host "A goes to '$($plan[0].Queue)' and B goes to '$($plan[1].Queue)'. Confirm both are online 576-dot ESC/POS printers."
 $action = Read-Host 'Type PREVIEW to save PNG/PRN files only, PRINT to also print one receipt on each, or Enter to stop'
 if ($action -cnotin 'PREVIEW','PRINT') { return }
-$fresh = @(& $planner -Config $config)
+$fresh = @(& $planner -Config $config @planOptions)
 if ((ConvertTo-Json -InputObject $plan) -cne (ConvertTo-Json -InputObject $fresh)) {
     throw 'The configuration or Windows bindings changed. Start again to review the new plan.'
 }
